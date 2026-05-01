@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "LegalDesk — Юридический кабинет"
+version = "1.0.0"
+id = "artifacts/legal-crm"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 23001
+
+[services.development]
+run = "pnpm --filter @workspace/legal-crm run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/legal-crm", "run", "build" ]
+publicDir = "artifacts/legal-crm/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "23001"
+BASE_PATH = "/"

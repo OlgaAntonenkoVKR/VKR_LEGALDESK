@@ -3,20 +3,42 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: API для юридического CRM — LegalDesk
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: users
+    description: Управление пользователями и профилями
+  - name: clients
+    description: Управление клиентами
+  - name: employees
+    description: Управление сотрудниками (юристами)
+  - name: contracts
+    description: Договоры
+  - name: consultations
+    description: Консультации
+  - name: documents
+    description: Документы
+  - name: tasks
+    description: Задачи
+  - name: billing
+    description: Биллинг и счета
+  - name: calendar
+    description: Календарь и события
+  - name: notifications
+    description: Рассылки и уведомления
+  - name: analytics
+    description: Аналитика и статистика
+
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,13 +46,1580 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  # ── USERS ──────────────────────────────────────────────────────────
+  /users/me:
+    get:
+      operationId: getMe
+      tags: [users]
+      summary: Получить текущего пользователя
+      security: [{ clerkAuth: [] }]
+      responses:
+        "200":
+          description: Профиль текущего пользователя
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+    put:
+      operationId: updateMe
+      tags: [users]
+      summary: Обновить профиль текущего пользователя
+      security: [{ clerkAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserBody"
+      responses:
+        "200":
+          description: Обновлённый профиль
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+
+  # ── CLIENTS ────────────────────────────────────────────────────────
+  /clients:
+    get:
+      operationId: listClients
+      tags: [clients]
+      summary: Список клиентов
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: Список клиентов
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientList"
+    post:
+      operationId: createClient
+      tags: [clients]
+      summary: Создать клиента
+      security: [{ clerkAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateClientBody"
+      responses:
+        "201":
+          description: Созданный клиент
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Client"
+
+  /clients/{clientId}:
+    get:
+      operationId: getClient
+      tags: [clients]
+      summary: Получить клиента
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/clientId"
+      responses:
+        "200":
+          description: Клиент
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Client"
+    put:
+      operationId: updateClient
+      tags: [clients]
+      summary: Обновить клиента
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/clientId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateClientBody"
+      responses:
+        "200":
+          description: Обновлённый клиент
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Client"
+
+  /clients/{clientId}/summary:
+    get:
+      operationId: getClientSummary
+      tags: [clients]
+      summary: Сводка по клиенту (биллинг, консультации, задачи)
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/clientId"
+      responses:
+        "200":
+          description: Сводка по клиенту
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientSummary"
+
+  # ── EMPLOYEES ──────────────────────────────────────────────────────
+  /employees:
+    get:
+      operationId: listEmployees
+      tags: [employees]
+      summary: Список юристов / сотрудников
+      security: [{ clerkAuth: [] }]
+      responses:
+        "200":
+          description: Список сотрудников
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Employee"
+    post:
+      operationId: createEmployee
+      tags: [employees]
+      summary: Добавить сотрудника
+      security: [{ clerkAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEmployeeBody"
+      responses:
+        "201":
+          description: Созданный сотрудник
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Employee"
+
+  /employees/{employeeId}:
+    get:
+      operationId: getEmployee
+      tags: [employees]
+      summary: Получить сотрудника
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/employeeId"
+      responses:
+        "200":
+          description: Сотрудник
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Employee"
+
+  # ── CONTRACTS ──────────────────────────────────────────────────────
+  /clients/{clientId}/contracts:
+    get:
+      operationId: listContracts
+      tags: [contracts]
+      summary: Договоры клиента
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/clientId"
+      responses:
+        "200":
+          description: Список договоров
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Contract"
+    post:
+      operationId: createContract
+      tags: [contracts]
+      summary: Создать договор
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/clientId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateContractBody"
+      responses:
+        "201":
+          description: Созданный договор
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contract"
+
+  /clients/{clientId}/contracts/active:
+    get:
+      operationId: getActiveContract
+      tags: [contracts]
+      summary: Действующий договор клиента
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/clientId"
+      responses:
+        "200":
+          description: Действующий договор
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contract"
+
+  # ── CONSULTATIONS ──────────────────────────────────────────────────
+  /consultations:
+    get:
+      operationId: listConsultations
+      tags: [consultations]
+      summary: Список консультаций
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - name: clientId
+          in: query
+          schema:
+            type: string
+        - name: legalArea
+          in: query
+          schema:
+            $ref: "#/components/schemas/LegalArea"
+        - name: topicId
+          in: query
+          schema:
+            type: string
+        - name: assignedTo
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ConsultationStatus"
+        - name: dateFrom
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: dateTo
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: Список консультаций
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsultationList"
+    post:
+      operationId: createConsultation
+      tags: [consultations]
+      summary: Создать консультацию
+      security: [{ clerkAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateConsultationBody"
+      responses:
+        "201":
+          description: Созданная консультация
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Consultation"
+
+  /consultations/{consultationId}:
+    get:
+      operationId: getConsultation
+      tags: [consultations]
+      summary: Получить консультацию
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/consultationId"
+      responses:
+        "200":
+          description: Консультация
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Consultation"
+    put:
+      operationId: updateConsultation
+      tags: [consultations]
+      summary: Обновить консультацию
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/consultationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateConsultationBody"
+      responses:
+        "200":
+          description: Обновлённая консультация
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Consultation"
+
+  /consultations/{consultationId}/messages:
+    get:
+      operationId: listConsultationMessages
+      tags: [consultations]
+      summary: История сообщений консультации
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/consultationId"
+      responses:
+        "200":
+          description: Сообщения
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ConsultationMessage"
+    post:
+      operationId: addConsultationMessage
+      tags: [consultations]
+      summary: Добавить сообщение в консультацию
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/consultationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddMessageBody"
+      responses:
+        "201":
+          description: Сообщение добавлено
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsultationMessage"
+
+  /topics:
+    get:
+      operationId: listTopics
+      tags: [consultations]
+      summary: Список тем консультаций
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - name: legalArea
+          in: query
+          schema:
+            $ref: "#/components/schemas/LegalArea"
+      responses:
+        "200":
+          description: Темы
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Topic"
+    post:
+      operationId: createTopic
+      tags: [consultations]
+      summary: Создать тему
+      security: [{ clerkAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTopicBody"
+      responses:
+        "201":
+          description: Тема создана
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Topic"
+
+  # ── DOCUMENTS ──────────────────────────────────────────────────────
+  /documents:
+    get:
+      operationId: listDocuments
+      tags: [documents]
+      summary: Список документов
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - name: clientId
+          in: query
+          schema:
+            type: string
+        - name: consultationId
+          in: query
+          schema:
+            type: string
+        - name: type
+          in: query
+          schema:
+            $ref: "#/components/schemas/DocumentType"
+        - name: search
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Список документов
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Document"
+    post:
+      operationId: createDocument
+      tags: [documents]
+      summary: Зарегистрировать документ
+      security: [{ clerkAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDocumentBody"
+      responses:
+        "201":
+          description: Документ создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Document"
+
+  /documents/{documentId}:
+    get:
+      operationId: getDocument
+      tags: [documents]
+      summary: Получить документ
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/documentId"
+      responses:
+        "200":
+          description: Документ
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Document"
+
+  # ── TASKS ──────────────────────────────────────────────────────────
+  /tasks:
+    get:
+      operationId: listTasks
+      tags: [tasks]
+      summary: Список задач
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - name: assignedTo
+          in: query
+          schema:
+            type: string
+        - name: clientId
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/TaskStatus"
+        - name: priority
+          in: query
+          schema:
+            $ref: "#/components/schemas/TaskPriority"
+      responses:
+        "200":
+          description: Задачи
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Task"
+    post:
+      operationId: createTask
+      tags: [tasks]
+      summary: Создать задачу
+      security: [{ clerkAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTaskBody"
+      responses:
+        "201":
+          description: Задача создана
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+
+  /tasks/{taskId}:
+    put:
+      operationId: updateTask
+      tags: [tasks]
+      summary: Обновить задачу
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/taskId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTaskBody"
+      responses:
+        "200":
+          description: Обновлённая задача
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+    delete:
+      operationId: deleteTask
+      tags: [tasks]
+      summary: Удалить задачу
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/taskId"
+      responses:
+        "204":
+          description: Удалено
+
+  # ── BILLING ────────────────────────────────────────────────────────
+  /billing/current:
+    get:
+      operationId: getCurrentBilling
+      tags: [billing]
+      summary: Текущий биллинг (за текущий месяц)
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - name: clientId
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Текущий биллинг
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingPeriod"
+
+  /billing/history:
+    get:
+      operationId: getBillingHistory
+      tags: [billing]
+      summary: История закрывающих документов по месяцам
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - name: clientId
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: История биллинга
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BillingPeriod"
+
+  /billing/entries:
+    get:
+      operationId: listBillingEntries
+      tags: [billing]
+      summary: Записи биллинга
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - name: clientId
+          in: query
+          schema:
+            type: string
+        - name: month
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Записи
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BillingEntry"
+    post:
+      operationId: createBillingEntry
+      tags: [billing]
+      summary: Добавить запись биллинга
+      security: [{ clerkAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBillingEntryBody"
+      responses:
+        "201":
+          description: Запись создана
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingEntry"
+
+  # ── CALENDAR ───────────────────────────────────────────────────────
+  /events:
+    get:
+      operationId: listEvents
+      tags: [calendar]
+      summary: Список событий календаря
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - name: assignedTo
+          in: query
+          schema:
+            type: string
+        - name: clientId
+          in: query
+          schema:
+            type: string
+        - name: dateFrom
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: dateTo
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: События
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CalendarEvent"
+    post:
+      operationId: createEvent
+      tags: [calendar]
+      summary: Создать событие
+      security: [{ clerkAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEventBody"
+      responses:
+        "201":
+          description: Событие создано
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarEvent"
+
+  /events/{eventId}:
+    put:
+      operationId: updateEvent
+      tags: [calendar]
+      summary: Обновить событие
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/eventId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateEventBody"
+      responses:
+        "200":
+          description: Обновлённое событие
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarEvent"
+    delete:
+      operationId: deleteEvent
+      tags: [calendar]
+      summary: Удалить событие
+      security: [{ clerkAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/eventId"
+      responses:
+        "204":
+          description: Удалено
+
+  # ── NOTIFICATIONS ──────────────────────────────────────────────────
+  /notifications/broadcast:
+    post:
+      operationId: broadcastNotification
+      tags: [notifications]
+      summary: Массовая рассылка клиентам
+      security: [{ clerkAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BroadcastBody"
+      responses:
+        "200":
+          description: Рассылка отправлена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BroadcastResult"
+
+  # ── ANALYTICS ──────────────────────────────────────────────────────
+  /analytics/overview:
+    get:
+      operationId: getAnalyticsOverview
+      tags: [analytics]
+      summary: Общая аналитика для руководителя
+      security: [{ clerkAuth: [] }]
+      responses:
+        "200":
+          description: Аналитика
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalyticsOverview"
+
+  /analytics/clients:
+    get:
+      operationId: getClientAnalytics
+      tags: [analytics]
+      summary: Аналитика по клиентам (выручка, часы)
+      security: [{ clerkAuth: [] }]
+      responses:
+        "200":
+          description: Аналитика по клиентам
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ClientAnalytics"
+
 components:
+  securitySchemes:
+    clerkAuth:
+      type: http
+      scheme: bearer
+
+  parameters:
+    clientId:
+      name: clientId
+      in: path
+      required: true
+      schema:
+        type: string
+    employeeId:
+      name: employeeId
+      in: path
+      required: true
+      schema:
+        type: string
+    consultationId:
+      name: consultationId
+      in: path
+      required: true
+      schema:
+        type: string
+    documentId:
+      name: documentId
+      in: path
+      required: true
+      schema:
+        type: string
+    taskId:
+      name: taskId
+      in: path
+      required: true
+      schema:
+        type: string
+    eventId:
+      name: eventId
+      in: path
+      required: true
+      schema:
+        type: string
+
   schemas:
     HealthStatus:
       type: object
       properties:
         status:
           type: string
-      required:
-        - status
+      required: [status]
 
+    # ── ENUMS ──
+    LegalArea:
+      type: string
+      enum: [labor, civil, tax, corporate, other]
+
+    ConsultationStatus:
+      type: string
+      enum: [open, in_progress, closed, archived]
+
+    DocumentType:
+      type: string
+      enum: [incoming, outgoing, closing, contract, other]
+
+    TaskStatus:
+      type: string
+      enum: [todo, in_progress, done, cancelled]
+
+    TaskPriority:
+      type: string
+      enum: [low, medium, high, urgent]
+
+    UserRole:
+      type: string
+      enum: [client, lawyer, manager]
+
+    # ── USER ──
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+        clerkId:
+          type: string
+        email:
+          type: string
+        fullName:
+          type: string
+        role:
+          $ref: "#/components/schemas/UserRole"
+        phone:
+          type: string
+        avatarUrl:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, clerkId, email, fullName, role, createdAt]
+
+    UpdateUserBody:
+      type: object
+      properties:
+        fullName:
+          type: string
+        phone:
+          type: string
+
+    # ── CLIENT ──
+    Client:
+      type: object
+      properties:
+        id:
+          type: string
+        companyName:
+          type: string
+        contactPerson:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        emailDomain:
+          type: string
+        userId:
+          type: string
+        assignedLawyerId:
+          type: string
+        assignedLawyerName:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        notes:
+          type: string
+      required: [id, companyName, email, createdAt]
+
+    ClientList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Client"
+        total:
+          type: integer
+        page:
+          type: integer
+        limit:
+          type: integer
+      required: [items, total, page, limit]
+
+    CreateClientBody:
+      type: object
+      properties:
+        companyName:
+          type: string
+        contactPerson:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        emailDomain:
+          type: string
+        assignedLawyerId:
+          type: string
+        notes:
+          type: string
+      required: [companyName, email]
+
+    UpdateClientBody:
+      type: object
+      properties:
+        companyName:
+          type: string
+        contactPerson:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        assignedLawyerId:
+          type: string
+        notes:
+          type: string
+
+    ClientSummary:
+      type: object
+      properties:
+        clientId:
+          type: string
+        currentMonthHours:
+          type: number
+        currentMonthAmount:
+          type: number
+        subscriptionHoursTotal:
+          type: integer
+        subscriptionHoursUsed:
+          type: number
+        openConsultations:
+          type: integer
+        totalConsultations:
+          type: integer
+        openTasks:
+          type: integer
+        activeContractTitle:
+          type: string
+        hourlyRate:
+          type: number
+      required: [clientId, currentMonthHours, currentMonthAmount, openConsultations, totalConsultations, openTasks]
+
+    # ── EMPLOYEE ──
+    Employee:
+      type: object
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+        fullName:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        specializations:
+          type: array
+          items:
+            $ref: "#/components/schemas/LegalArea"
+        activeTasksCount:
+          type: integer
+        activeClientsCount:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, fullName, email, createdAt]
+
+    CreateEmployeeBody:
+      type: object
+      properties:
+        fullName:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        specializations:
+          type: array
+          items:
+            $ref: "#/components/schemas/LegalArea"
+      required: [fullName, email]
+
+    # ── CONTRACT ──
+    Contract:
+      type: object
+      properties:
+        id:
+          type: string
+        clientId:
+          type: string
+        title:
+          type: string
+        hourlyRate:
+          type: number
+        subscriptionHours:
+          type: integer
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        isActive:
+          type: boolean
+        fileUrl:
+          type: string
+        notes:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, clientId, title, hourlyRate, startDate, isActive, createdAt]
+
+    CreateContractBody:
+      type: object
+      properties:
+        title:
+          type: string
+        hourlyRate:
+          type: number
+        subscriptionHours:
+          type: integer
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        isActive:
+          type: boolean
+        notes:
+          type: string
+      required: [title, hourlyRate, startDate]
+
+    # ── TOPIC ──
+    Topic:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        legalArea:
+          $ref: "#/components/schemas/LegalArea"
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, name, legalArea, createdAt]
+
+    CreateTopicBody:
+      type: object
+      properties:
+        name:
+          type: string
+        legalArea:
+          $ref: "#/components/schemas/LegalArea"
+      required: [name, legalArea]
+
+    # ── CONSULTATION ──
+    Consultation:
+      type: object
+      properties:
+        id:
+          type: string
+        clientId:
+          type: string
+        clientName:
+          type: string
+        legalArea:
+          $ref: "#/components/schemas/LegalArea"
+        topicId:
+          type: string
+        topicName:
+          type: string
+        title:
+          type: string
+        status:
+          $ref: "#/components/schemas/ConsultationStatus"
+        assignedLawyerId:
+          type: string
+        assignedLawyerName:
+          type: string
+        hoursSpent:
+          type: number
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        messagesCount:
+          type: integer
+        documentsCount:
+          type: integer
+      required: [id, clientId, legalArea, title, status, createdAt]
+
+    ConsultationList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Consultation"
+        total:
+          type: integer
+        page:
+          type: integer
+        limit:
+          type: integer
+      required: [items, total, page, limit]
+
+    CreateConsultationBody:
+      type: object
+      properties:
+        clientId:
+          type: string
+        legalArea:
+          $ref: "#/components/schemas/LegalArea"
+        topicId:
+          type: string
+        title:
+          type: string
+        assignedLawyerId:
+          type: string
+        initialMessage:
+          type: string
+      required: [clientId, legalArea, title]
+
+    UpdateConsultationBody:
+      type: object
+      properties:
+        title:
+          type: string
+        status:
+          $ref: "#/components/schemas/ConsultationStatus"
+        assignedLawyerId:
+          type: string
+        hoursSpent:
+          type: number
+        topicId:
+          type: string
+
+    ConsultationMessage:
+      type: object
+      properties:
+        id:
+          type: string
+        consultationId:
+          type: string
+        authorId:
+          type: string
+        authorName:
+          type: string
+        authorRole:
+          $ref: "#/components/schemas/UserRole"
+        content:
+          type: string
+        source:
+          type: string
+          enum: [web, email]
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, consultationId, authorId, authorName, authorRole, content, source, createdAt]
+
+    AddMessageBody:
+      type: object
+      properties:
+        content:
+          type: string
+      required: [content]
+
+    # ── DOCUMENT ──
+    Document:
+      type: object
+      properties:
+        id:
+          type: string
+        clientId:
+          type: string
+        consultationId:
+          type: string
+        title:
+          type: string
+        type:
+          $ref: "#/components/schemas/DocumentType"
+        fileUrl:
+          type: string
+        fileName:
+          type: string
+        fileSize:
+          type: integer
+        uploadedById:
+          type: string
+        uploadedByName:
+          type: string
+        month:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, clientId, title, type, fileName, createdAt]
+
+    CreateDocumentBody:
+      type: object
+      properties:
+        clientId:
+          type: string
+        consultationId:
+          type: string
+        title:
+          type: string
+        type:
+          $ref: "#/components/schemas/DocumentType"
+        fileName:
+          type: string
+        fileUrl:
+          type: string
+        month:
+          type: string
+      required: [clientId, title, type, fileName]
+
+    # ── TASK ──
+    Task:
+      type: object
+      properties:
+        id:
+          type: string
+        clientId:
+          type: string
+        clientName:
+          type: string
+        consultationId:
+          type: string
+        assignedToId:
+          type: string
+        assignedToName:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        priority:
+          $ref: "#/components/schemas/TaskPriority"
+        dueDate:
+          type: string
+          format: date
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, title, status, priority, createdAt]
+
+    CreateTaskBody:
+      type: object
+      properties:
+        clientId:
+          type: string
+        consultationId:
+          type: string
+        assignedToId:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        priority:
+          $ref: "#/components/schemas/TaskPriority"
+        dueDate:
+          type: string
+          format: date
+      required: [title, priority]
+
+    UpdateTaskBody:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        priority:
+          $ref: "#/components/schemas/TaskPriority"
+        assignedToId:
+          type: string
+        dueDate:
+          type: string
+          format: date
+
+    # ── BILLING ──
+    BillingPeriod:
+      type: object
+      properties:
+        id:
+          type: string
+        clientId:
+          type: string
+        clientName:
+          type: string
+        month:
+          type: string
+        hoursSpent:
+          type: number
+        amount:
+          type: number
+        isClosed:
+          type: boolean
+        closingDocumentUrl:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, clientId, month, hoursSpent, amount, isClosed, createdAt]
+
+    BillingEntry:
+      type: object
+      properties:
+        id:
+          type: string
+        clientId:
+          type: string
+        consultationId:
+          type: string
+        lawyerId:
+          type: string
+        lawyerName:
+          type: string
+        description:
+          type: string
+        hours:
+          type: number
+        amount:
+          type: number
+        date:
+          type: string
+          format: date
+        month:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, clientId, hours, amount, date, month, createdAt]
+
+    CreateBillingEntryBody:
+      type: object
+      properties:
+        clientId:
+          type: string
+        consultationId:
+          type: string
+        lawyerId:
+          type: string
+        description:
+          type: string
+        hours:
+          type: number
+        date:
+          type: string
+          format: date
+      required: [clientId, hours, date]
+
+    # ── CALENDAR ──
+    CalendarEvent:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        clientId:
+          type: string
+        clientName:
+          type: string
+        assignedToId:
+          type: string
+        assignedToName:
+          type: string
+        consultationId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, title, startAt, endAt, createdAt]
+
+    CreateEventBody:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        clientId:
+          type: string
+        assignedToId:
+          type: string
+        consultationId:
+          type: string
+      required: [title, startAt, endAt]
+
+    UpdateEventBody:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+
+    # ── NOTIFICATIONS ──
+    BroadcastBody:
+      type: object
+      properties:
+        subject:
+          type: string
+        message:
+          type: string
+        clientIds:
+          type: array
+          items:
+            type: string
+      required: [subject, message]
+
+    BroadcastResult:
+      type: object
+      properties:
+        sent:
+          type: integer
+        failed:
+          type: integer
+      required: [sent, failed]
+
+    # ── ANALYTICS ──
+    AnalyticsOverview:
+      type: object
+      properties:
+        totalClients:
+          type: integer
+        activeClients:
+          type: integer
+        totalEmployees:
+          type: integer
+        currentMonthRevenue:
+          type: number
+        currentMonthHours:
+          type: number
+        openConsultations:
+          type: integer
+        openTasks:
+          type: integer
+        revenueByMonth:
+          type: array
+          items:
+            type: object
+            properties:
+              month:
+                type: string
+              amount:
+                type: number
+            required: [month, amount]
+      required: [totalClients, activeClients, totalEmployees, currentMonthRevenue, currentMonthHours, openConsultations, openTasks, revenueByMonth]
+
+    ClientAnalytics:
+      type: object
+      properties:
+        clientId:
+          type: string
+        clientName:
+          type: string
+        totalRevenue:
+          type: number
+        currentMonthRevenue:
+          type: number
+        totalHours:
+          type: number
+        currentMonthHours:
+          type: number
+        consultationsCount:
+          type: integer
+      required: [clientId, clientName, totalRevenue, currentMonthRevenue, totalHours, currentMonthHours, consultationsCount]
