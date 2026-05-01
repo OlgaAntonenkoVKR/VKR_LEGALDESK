@@ -6,16 +6,17 @@ import { queryClient } from "./lib/queryClient";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "next-themes";
+import { ruRU } from "@clerk/localizations";
 import NotFound from "@/pages/not-found";
 
 import Home from "./pages/home";
 import SignInPage from "./pages/sign-in";
 import SignUpPage from "./pages/sign-up";
+import RoleSelectPage from "./pages/role-select";
 
-// We'll import these as we create them
-// import ManagerRoutes from "./routes/manager";
-// import LawyerRoutes from "./routes/lawyer";
-// import ClientRoutes from "./routes/client";
+import ManagerRoutes from "./routes/manager";
+import LawyerRoutes from "./routes/lawyer";
+import ClientRoutes from "./routes/client";
 
 const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -87,16 +88,19 @@ function ClerkProviderWithRoutes() {
       signInUrl={`${basePath}/sign-in`}
       signUpUrl={`${basePath}/sign-up`}
       localization={{
+        ...ruRU,
         signIn: {
+          ...ruRU.signIn,
           start: {
-            title: "С возвращением",
-            subtitle: "Войдите в свою учетную запись",
+            title: "Добро пожаловать в LegalDesk",
+            subtitle: "Войдите в свою учётную запись",
           },
         },
         signUp: {
+          ...ruRU.signUp,
           start: {
-            title: "Создать аккаунт",
-            subtitle: "Начните работу сегодня",
+            title: "Регистрация в LegalDesk",
+            subtitle: "Создайте учётную запись",
           },
         },
       }}
@@ -109,12 +113,11 @@ function ClerkProviderWithRoutes() {
           <Route path="/" component={Home} />
           <Route path="/sign-in/*?" component={SignInPage} />
           <Route path="/sign-up/*?" component={SignUpPage} />
+          <Route path="/role-select" component={RoleSelectPage} />
           
-          {/* 
-            <Route path="/manager/*?" component={() => <ProtectedRoute component={ManagerRoutes} />} />
-            <Route path="/lawyer/*?" component={() => <ProtectedRoute component={LawyerRoutes} />} />
-            <Route path="/client/*?" component={() => <ProtectedRoute component={ClientRoutes} />} />
-          */}
+          <Route path="/manager/*?" component={() => <ProtectedRoute component={ManagerRoutes} />} />
+          <Route path="/lawyer/*?" component={() => <ProtectedRoute component={LawyerRoutes} />} />
+          <Route path="/client/*?" component={() => <ProtectedRoute component={ClientRoutes} />} />
 
           <Route component={NotFound} />
         </Switch>

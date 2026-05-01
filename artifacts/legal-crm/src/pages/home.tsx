@@ -18,14 +18,7 @@ export default function Home() {
     if (role === "manager") return <Redirect to="/manager" />;
     if (role === "lawyer") return <Redirect to="/lawyer" />;
     if (role === "client") return <Redirect to="/client" />;
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background text-center p-4">
-        <div>
-          <h1 className="text-2xl font-bold mb-4">Доступ ожидает подтверждения</h1>
-          <p className="text-muted-foreground">Ваша роль еще не назначена. Пожалуйста, обратитесь к администратору.</p>
-        </div>
-      </div>
-    );
+    return <Redirect to="/role-select" />;
   }
 
   return (
