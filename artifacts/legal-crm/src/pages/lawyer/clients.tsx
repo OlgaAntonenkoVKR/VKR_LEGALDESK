@@ -1,0 +1,82 @@
+import { useState } from "react";
+import { AppLayout } from "@/components/layout/AppLayout";
+import { useListClients } from "@workspace/api-client-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Input } from "@/components/ui/input";
+import { Search } from "lucide-react";
+import { Link } from "wouter";
+import { useDebounce } from "@/hooks/use-debounce";
+import { useUser } from "@clerk/react";
+
+export default function LawyerClients() {
+  const { user } = useUser();
+  const [search, setSearch] = useState("");
+  const debouncedSearch = useDebounce(search, 500);
+  
+  // Filter clients assigned to the current lawyer
+  const { data: clientsData, isLoading } = useListClients({ 
+    search: debouncedSearch,
+    assignedLawyerId: user?.id 
+  });
+
+  return (
+    <AppLayout>
+      <div className="flex flex-col gap-6">
+        <h1 className="text-3xl font-bold tracking-tight">Мои клиенты</h1>
+
+        <div className="flex items-center gap-2 max-w-md">
+          <div className="relative flex-1">
+            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input
+              type="search"
+              placeholder="Поиск клиентов..."
+              className="pl-8"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              data-testid="input-search-clients"
+            />
+          </div>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {isLoading ? (
+            Array(6).fill(0).map((_, i) => (
+              <Card key={i}>
+                <CardHeader>
+                  <Skeleton className="h-6 w-3/4" />
+                </CardHeader>
+                <CardContent>
+                  <Skeleton className="h-4 w-1/2 mb-2" />
+                  <Skeleton className="h-4 w-full" />
+                </CardContent>
+              </Card>
+            ))
+          ) : clientsData?.items.length === 0 ? (
+            <div className="col-span-full py-12 text-center text-muted-foreground bg-muted/20 rounded-lg">
+              Клиенты не найдены
+            </div>
+          ) : (
+            clientsData?.items.map((client) => (
+              <Link key={client.id} href={`/lawyer/clients/${client.id}`}>
+                <Card className="hover:bg-muted/50 transition-colors cursor-pointer" data-testid={`card-client-${client.id}`}>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-lg">{client.companyName}</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-sm text-muted-foreground mb-1">
+                      Контактное лицо: {client.contactPerson || "Не указано"}
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      Email: {client.email || "Не указан"}
+                    </p>
+                  </CardContent>
+                </Card>
+              </Link>
+            ))
+          )}
+        </div>
+      </div>
+    </AppLayout>
+  );
+}

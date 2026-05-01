@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { User, Briefcase, Shield } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { updateMe } from "@workspace/api-client-react";
 
 export default function RoleSelectPage() {
   const { user, isLoaded } = useUser();

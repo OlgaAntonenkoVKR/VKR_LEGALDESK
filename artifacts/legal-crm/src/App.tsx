@@ -92,6 +92,7 @@ function ClerkProviderWithRoutes() {
         signIn: {
           ...ruRU.signIn,
           start: {
+            ...(ruRU.signIn as any)?.start,
             title: "Добро пожаловать в LegalDesk",
             subtitle: "Войдите в свою учётную запись",
           },
@@ -99,6 +100,7 @@ function ClerkProviderWithRoutes() {
         signUp: {
           ...ruRU.signUp,
           start: {
+            ...(ruRU.signUp as any)?.start,
             title: "Регистрация в LegalDesk",
             subtitle: "Создайте учётную запись",
           },
