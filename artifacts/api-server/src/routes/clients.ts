@@ -102,6 +102,7 @@ router.get("/:clientId", async (req, res) => {
     id: clientsTable.id,
     companyName: clientsTable.companyName,
     contactPerson: clientsTable.contactPerson,
+    position: (clientsTable as any).position,
     email: clientsTable.email,
     phone: clientsTable.phone,
     emailDomain: clientsTable.emailDomain,
@@ -122,6 +123,40 @@ router.get("/:clientId", async (req, res) => {
     .limit(1);
 
   return res.json({ ...client, contract: contract || null });
+});
+
+router.get("/:clientId/representatives", async (req, res) => {
+  const { clientId } = req.params;
+
+  const [thisClient] = await db.select({ companyName: clientsTable.companyName })
+    .from(clientsTable).where(eq(clientsTable.id, clientId));
+
+  if (!thisClient) return res.json([]);
+
+  const reps = await db.select({
+    id: clientsTable.id,
+    contactPerson: clientsTable.contactPerson,
+    position: (clientsTable as any).position,
+    email: clientsTable.email,
+    phone: clientsTable.phone,
+    userId: clientsTable.userId,
+    userFullName: usersTable.fullName,
+    userPhone: usersTable.phone,
+  })
+    .from(clientsTable)
+    .leftJoin(usersTable, eq(clientsTable.userId, usersTable.id))
+    .where(and(
+      eq(clientsTable.companyName, thisClient.companyName),
+      sql`${clientsTable.id} != ${clientId}`,
+    ));
+
+  return res.json(reps.map(r => ({
+    id: r.id,
+    fullName: r.userFullName || r.contactPerson || "—",
+    phone: r.userPhone || r.phone || null,
+    email: r.email || null,
+    position: r.position || null,
+  })));
 });
 
 router.put("/:clientId", async (req, res) => {

@@ -7,7 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, Edit2, Pencil, Check, X, Download, FileText, ListTodo, CheckSquare, Banknote } from "lucide-react";
+import { ArrowLeft, Edit2, Pencil, Download, FileText, ListTodo, CheckSquare, Banknote, Users } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
@@ -74,10 +74,17 @@ export default function ManagerClientDetail() {
   const [editCompanyOpen, setEditCompanyOpen] = useState(false);
   const [editDetailsOpen, setEditDetailsOpen] = useState(false);
   const [editContractOpen, setEditContractOpen] = useState(false);
+  const [repsOpen, setRepsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("overview");
   const [period, setPeriod] = useState<Period>("month");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
+
+  const { data: representatives } = useQuery<any[]>({
+    queryKey: ["client-representatives", id],
+    queryFn: () => fetch(`/api/clients/${id}/representatives`, { credentials: "include" }).then(r => r.json()),
+    enabled: !!id,
+  });
 
   const summaryQueryKey = ["client-summary", id, period, customStart, customEnd];
   const { data: summary, isLoading: summaryLoading } = useQuery({
@@ -381,6 +388,10 @@ export default function ManagerClientDetail() {
                     <span className="font-medium">{c.contactPerson || "—"}</span>
                   </div>
                   <div className="flex justify-between border-b pb-2">
+                    <span className="text-muted-foreground">Должность</span>
+                    <span className="font-medium">{c.position || "—"}</span>
+                  </div>
+                  <div className="flex justify-between border-b pb-2">
                     <span className="text-muted-foreground">Email</span>
                     <span className="font-medium">{c.email || "—"}</span>
                   </div>
@@ -391,6 +402,44 @@ export default function ManagerClientDetail() {
                   <div className="flex justify-between pb-2">
                     <span className="text-muted-foreground">Ответственный юрист</span>
                     <span className="font-medium">{c.assignedLawyerName || "Не назначен"}</span>
+                  </div>
+                  <div className="pt-2">
+                    <Dialog open={repsOpen} onOpenChange={setRepsOpen}>
+                      <DialogTrigger asChild>
+                        <Button variant="outline" size="sm" className="w-full gap-2">
+                          <Users className="h-3.5 w-3.5" />
+                          Другие представители
+                          {representatives && representatives.length > 0 && (
+                            <Badge variant="secondary" className="ml-1 h-4 px-1.5 text-xs">{representatives.length}</Badge>
+                          )}
+                        </Button>
+                      </DialogTrigger>
+                      <DialogContent>
+                        <DialogHeader>
+                          <DialogTitle>Другие представители — {c.companyName}</DialogTitle>
+                        </DialogHeader>
+                        {!representatives || representatives.length === 0 ? (
+                          <p className="text-sm text-muted-foreground py-4 text-center">
+                            Других представителей не зарегистрировано
+                          </p>
+                        ) : (
+                          <div className="divide-y">
+                            {representatives.map((rep: any) => (
+                              <div key={rep.id} className="py-3 flex flex-col gap-0.5">
+                                <span className="font-medium">{rep.fullName}</span>
+                                {rep.position && (
+                                  <span className="text-xs text-muted-foreground">{rep.position}</span>
+                                )}
+                                <div className="flex flex-wrap gap-3 mt-1 text-sm text-muted-foreground">
+                                  {rep.phone && <span>📞 {rep.phone}</span>}
+                                  {rep.email && <span>✉ {rep.email}</span>}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </DialogContent>
+                    </Dialog>
                   </div>
                 </CardContent>
               </Card>
