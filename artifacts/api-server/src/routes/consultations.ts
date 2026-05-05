@@ -6,7 +6,7 @@ import {
 } from "@workspace/db";
 import { eq, and, ilike, count, sql } from "drizzle-orm";
 import { requireAuth } from "../middlewares/authMiddleware";
-import { sendConsultationTakenEmail } from "../lib/email";
+import { sendConsultationTakenEmail, sendLawyerMessageEmail } from "../lib/email";
 
 const router = Router();
 
@@ -235,8 +235,13 @@ router.post("/:consultationId/messages", async (req, res) => {
 
   const [consultation] = await db.select({
     id: consultationsTable.id,
+    title: consultationsTable.title,
     status: consultationsTable.status,
-  }).from(consultationsTable).where(eq(consultationsTable.id, consultationId));
+    clientEmail: clientsTable.email,
+  })
+    .from(consultationsTable)
+    .leftJoin(clientsTable, eq(consultationsTable.clientId, clientsTable.id))
+    .where(eq(consultationsTable.id, consultationId));
 
   if (!consultation) return res.status(404).json({ error: "Not found" });
 
@@ -256,6 +261,16 @@ router.post("/:consultationId/messages", async (req, res) => {
   }
   await db.update(consultationsTable).set(updates).where(eq(consultationsTable.id, consultationId));
 
+  // Если юрист/руководитель пишет — отправляем письмо клиенту
+  if ((user.role === "lawyer" || user.role === "manager") && consultation.clientEmail) {
+    sendLawyerMessageEmail(
+      consultation.clientEmail,
+      user.fullName,
+      consultation.title,
+      content,
+    ).catch(() => {});
+  }
+
   return res.status(201).json({ ...msg, statusChanged: updates.status ?? null });
 });
 
@@ -268,13 +283,20 @@ router.post("/:consultationId/billing", async (req, res) => {
     notBillable?: boolean;
   };
 
-  if (notBillable) return res.json({ ok: true, billed: false });
-
   const [consultation] = await db.select({
     clientId: consultationsTable.clientId,
   }).from(consultationsTable).where(eq(consultationsTable.id, consultationId));
 
   if (!consultation) return res.status(404).json({ error: "Not found" });
+
+  // Закрываем консультацию в любом случае (биллинг или без)
+  await db.update(consultationsTable)
+    .set({ status: "closed", updatedAt: new Date() })
+    .where(eq(consultationsTable.id, consultationId));
+
+  if (notBillable) {
+    return res.json({ ok: true, billed: false, closed: true });
+  }
 
   const totalHours = (Number(hours ?? 0) + Number(minutes ?? 0) / 60);
 
@@ -298,7 +320,7 @@ router.post("/:consultationId/billing", async (req, res) => {
     month: currentMonth(),
   });
 
-  return res.json({ ok: true, billed: true, hours: totalHours, amount });
+  return res.json({ ok: true, billed: true, closed: true, hours: totalHours, amount });
 });
 
 export default router;

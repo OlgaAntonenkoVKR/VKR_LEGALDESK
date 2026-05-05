@@ -148,7 +148,9 @@ export default function LawyerConsultationDetail() {
       setBillingHours("0");
       setBillingMinutes("0");
       setNotBillable(false);
-      toast({ title: notBillable ? "Отмечено без биллинга" : "Биллинг записан" });
+      queryClient.invalidateQueries({ queryKey: ["consultation", id] });
+      queryClient.invalidateQueries({ queryKey: ["consultations-kanban"] });
+      toast({ title: notBillable ? "Отмечено без биллинга — консультация закрыта" : "Биллинг записан — консультация закрыта" });
     },
     onError: () => toast({ title: "Ошибка биллинга", variant: "destructive" }),
   });

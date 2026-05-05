@@ -76,3 +76,35 @@ export async function sendConsultationTakenEmail(
     logger.error({ err, to }, "Failed to send consultation taken email");
   }
 }
+
+export async function sendLawyerMessageEmail(
+  to: string,
+  lawyerName: string,
+  consultationTitle: string,
+  messageContent: string,
+) {
+  const subject = `Re: ${consultationTitle}`;
+  const html = `
+    <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
+      <p>Здравствуйте!</p>
+      <p>Юрист <strong>${lawyerName}</strong> ответил по вашему вопросу:</p>
+      <blockquote style="border-left: 3px solid #1a56db; padding: 12px 16px; background: #f8fafc; border-radius: 0 8px 8px 0; margin: 16px 0;">
+        <p style="margin: 0; white-space: pre-wrap;">${messageContent}</p>
+      </blockquote>
+      <p>Для ответа войдите в личный кабинет LegalDesk.</p>
+      <p style="color: #666; font-size: 12px;">Это автоматическое сообщение системы LegalDesk.</p>
+    </div>
+  `;
+
+  try {
+    await transporter.sendMail({
+      from: `"LegalDesk" <${process.env.IMAP_USER}>`,
+      to,
+      subject,
+      html,
+    });
+    logger.info({ to, consultationTitle }, "Lawyer message email sent to client");
+  } catch (err) {
+    logger.error({ err, to }, "Failed to send lawyer message email");
+  }
+}
