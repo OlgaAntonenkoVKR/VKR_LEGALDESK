@@ -61,7 +61,7 @@ export default function ManagerTasks() {
                 </CardContent>
               </Card>
             ))
-          ) : tasksData?.items.length === 0 ? (
+          ) : tasksData?.items?.length === 0 ? (
             <div className="col-span-full py-12 text-center text-muted-foreground">
               Задачи не найдены
             </div>

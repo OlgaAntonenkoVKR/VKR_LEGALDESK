@@ -2,13 +2,14 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { calendarEventsTable, clientsTable, usersTable } from "@workspace/db";
 import { eq, and, gte, lte, sql } from "drizzle-orm";
-import { getAuth } from "@clerk/express";
+import { requireAuth } from "../middlewares/authMiddleware";
 
 const router = Router();
 
+router.use(requireAuth);
+
 router.get("/", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
+  
 
   const { assignedTo, clientId, dateFrom, dateTo } = req.query as Record<string, string>;
   const conditions = [];
@@ -40,10 +41,9 @@ router.get("/", async (req, res) => {
 });
 
 router.post("/", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
+  
 
-  const user = await db.query.usersTable.findFirst({ where: eq(usersTable.clerkId, clerkId) });
+  const user = await db.query.usersTable.findFirst({ where: eq(usersTable.id, req.session.userId!) });
   const { title, description, startAt, endAt, clientId, assignedToId, consultationId } = req.body;
 
   const [event] = await db.insert(calendarEventsTable).values({

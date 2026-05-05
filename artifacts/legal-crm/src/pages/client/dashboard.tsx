@@ -1,4 +1,4 @@
-import { useUser } from "@clerk/react";
+import { useAuth } from "@/contexts/AuthContext";
 import { useGetCurrentBilling, getGetCurrentBillingQueryKey, useGetClientSummary, getGetClientSummaryQueryKey, useListTasks, getListTasksQueryKey, useGetActiveContract, getGetActiveContractQueryKey } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -7,7 +7,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { TaskStatus } from "@workspace/api-zod";
 
 export default function ClientDashboard() {
-  const { user } = useUser();
+  const { user } = useAuth();
   const clientId = user?.id; // In a real app, we might map Clerk user to our Client ID, but let's assume it maps or we fetch 'me' to get client ID. For the sake of simplicity, we pass no ID to getCurrentBilling if it uses our auth context. Let's assume the backend resolves it based on auth. Actually, the API might need `clientId`. Let's assume API resolves it if omitted or we pass a hardcoded one for now. Wait, useGetMe gets the current user. Let's use `useGetMe` to get our internal ID.
   
   // To avoid errors, we'll just call the hook without params if it allows it.

@@ -1,9 +1,9 @@
-import { Show, useUser } from "@clerk/react";
+import { useAuth } from "@/contexts/AuthContext";
 import { Link, Redirect } from "wouter";
 import { Button } from "@/components/ui/button";
 
 export default function Home() {
-  const { user, isLoaded } = useUser();
+  const { user, isLoaded } = useAuth();
 
   if (!isLoaded) {
     return (
@@ -14,11 +14,10 @@ export default function Home() {
   }
 
   if (user) {
-    const role = user.publicMetadata?.role as string | undefined;
-    if (role === "manager") return <Redirect to="/manager" />;
-    if (role === "lawyer") return <Redirect to="/lawyer" />;
-    if (role === "client") return <Redirect to="/client" />;
-    return <Redirect to="/role-select" />;
+    if (user.role === "admin") return <Redirect to="/admin" />;
+    if (user.role === "manager") return <Redirect to="/manager" />;
+    if (user.role === "lawyer") return <Redirect to="/lawyer" />;
+    if (user.role === "client") return <Redirect to="/client" />;
   }
 
   return (
@@ -29,9 +28,6 @@ export default function Home() {
           <Link href="/sign-in">
             <Button variant="outline" data-testid="link-signin">Войти</Button>
           </Link>
-          <Link href="/sign-up">
-            <Button data-testid="link-signup">Регистрация</Button>
-          </Link>
         </div>
       </header>
       <main className="flex-1 flex flex-col items-center justify-center p-6 text-center">
@@ -41,9 +37,9 @@ export default function Home() {
         <p className="text-xl text-muted-foreground max-w-2xl mb-10">
           Управляйте клиентами, задачами, консультациями и биллингом в единой защищенной среде.
         </p>
-        <Link href="/sign-up">
+        <Link href="/sign-in">
           <Button size="lg" className="h-12 px-8 text-lg" data-testid="button-get-started">
-            Начать работу
+            Войти в систему
           </Button>
         </Link>
       </main>

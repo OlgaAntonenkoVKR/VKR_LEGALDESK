@@ -1,0 +1,49 @@
+import nodemailer from "nodemailer";
+import { logger } from "./logger";
+
+const transporter = nodemailer.createTransport({
+  host: "smtp.gmail.com",
+  port: 465,
+  secure: true,
+  auth: {
+    user: process.env.IMAP_USER,
+    pass: process.env.IMAP_PASSWORD,
+  },
+});
+
+export async function sendInviteEmail(to: string, fullName: string, role: string, inviteCode: string) {
+  const roleLabels: Record<string, string> = {
+    client: "клиент",
+    lawyer: "юрист",
+    manager: "руководитель",
+  };
+  const roleLabel = roleLabels[role] ?? role;
+
+  const subject = "Приглашение в LegalDesk";
+  const html = `
+    <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
+      <h2 style="color: #1a1a1a;">Добро пожаловать в LegalDesk!</h2>
+      <p>Здравствуйте, <strong>${fullName}</strong>!</p>
+      <p>Вас пригласили присоединиться к системе LegalDesk в роли <strong>${roleLabel}</strong>.</p>
+      <p>Ваш код приглашения:</p>
+      <div style="background: #f4f4f4; padding: 16px 24px; border-radius: 8px; font-size: 28px; font-weight: bold; letter-spacing: 4px; text-align: center; color: #1a1a1a;">
+        ${inviteCode}
+      </div>
+      <p>Перейдите на страницу входа и воспользуйтесь ссылкой «Принять приглашение», чтобы установить пароль.</p>
+      <p style="color: #666; font-size: 12px;">Код действителен 48 часов.</p>
+    </div>
+  `;
+
+  try {
+    await transporter.sendMail({
+      from: `"LegalDesk" <${process.env.IMAP_USER}>`,
+      to,
+      subject,
+      html,
+    });
+    logger.info({ to }, "Invite email sent");
+  } catch (err) {
+    logger.error({ err, to }, "Failed to send invite email");
+    throw err;
+  }
+}

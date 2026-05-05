@@ -2,13 +2,14 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { employeesTable, usersTable, tasksTable, clientsTable } from "@workspace/db";
 import { eq, count } from "drizzle-orm";
-import { getAuth } from "@clerk/express";
+import { requireAuth } from "../middlewares/authMiddleware";
 
 const router = Router();
 
+router.use(requireAuth);
+
 router.get("/", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
+  
 
   const rows = await db.select({
     id: employeesTable.id,
@@ -38,13 +39,11 @@ router.get("/", async (req, res) => {
 });
 
 router.post("/", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
+  
 
   const { fullName, email, phone, specializations } = req.body;
 
   const [user] = await db.insert(usersTable).values({
-    clerkId: `emp_${Date.now()}`,
     email,
     fullName,
     phone,

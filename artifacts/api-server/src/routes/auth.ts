@@ -1,0 +1,93 @@
+import { Router } from "express";
+import { db } from "@workspace/db";
+import { usersTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
+import bcrypt from "bcryptjs";
+
+const router = Router();
+
+router.post("/login", async (req, res) => {
+  const { email, password } = req.body as { email?: string; password?: string };
+  if (!email || !password) {
+    return res.status(400).json({ error: "Email и пароль обязательны" });
+  }
+
+  const user = await db.query.usersTable.findFirst({ where: eq(usersTable.email, email.toLowerCase().trim()) });
+  if (!user || !user.passwordHash) {
+    return res.status(401).json({ error: "Неверный email или пароль" });
+  }
+
+  const valid = await bcrypt.compare(password, user.passwordHash);
+  if (!valid) {
+    return res.status(401).json({ error: "Неверный email или пароль" });
+  }
+
+  req.session.userId = user.id;
+  req.session.userRole = user.role;
+  req.session.userEmail = user.email;
+  req.session.userFullName = user.fullName;
+
+  return res.json({
+    id: user.id,
+    email: user.email,
+    fullName: user.fullName,
+    role: user.role,
+    phone: user.phone,
+    avatarUrl: user.avatarUrl,
+  });
+});
+
+router.post("/logout", (req, res) => {
+  req.session.destroy(() => {
+    res.clearCookie("connect.sid");
+    return res.json({ ok: true });
+  });
+});
+
+router.get("/me", async (req, res) => {
+  if (!req.session?.userId) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+
+  const user = await db.query.usersTable.findFirst({ where: eq(usersTable.id, req.session.userId) });
+  if (!user) {
+    req.session.destroy(() => {});
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+
+  return res.json({
+    id: user.id,
+    email: user.email,
+    fullName: user.fullName,
+    role: user.role,
+    phone: user.phone,
+    avatarUrl: user.avatarUrl,
+  });
+});
+
+router.post("/accept-invite", async (req, res) => {
+  const { email, code, password } = req.body as { email?: string; code?: string; password?: string };
+  if (!email || !code || !password) {
+    return res.status(400).json({ error: "Email, код и пароль обязательны" });
+  }
+  if (password.length < 6) {
+    return res.status(400).json({ error: "Пароль должен содержать минимум 6 символов" });
+  }
+
+  const user = await db.query.usersTable.findFirst({ where: eq(usersTable.email, email.toLowerCase().trim()) });
+  if (!user || user.inviteCode !== code) {
+    return res.status(400).json({ error: "Неверный код приглашения" });
+  }
+  if (user.inviteCodeExpiresAt && user.inviteCodeExpiresAt < new Date()) {
+    return res.status(400).json({ error: "Код приглашения истёк" });
+  }
+
+  const passwordHash = await bcrypt.hash(password, 12);
+  await db.update(usersTable)
+    .set({ passwordHash, inviteCode: null, inviteCodeExpiresAt: null, inviteStatus: "active" })
+    .where(eq(usersTable.id, user.id));
+
+  return res.json({ ok: true });
+});
+
+export default router;

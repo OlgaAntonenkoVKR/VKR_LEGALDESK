@@ -2,17 +2,18 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { billingEntriesTable, billingPeriodsTable, clientsTable, usersTable, contractsTable } from "@workspace/db";
 import { eq, and, sum, count } from "drizzle-orm";
-import { getAuth } from "@clerk/express";
+import { requireAuth } from "../middlewares/authMiddleware";
 
 const router = Router();
+
+router.use(requireAuth);
 
 function currentMonth() {
   return new Date().toISOString().substring(0, 7);
 }
 
 router.get("/current", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
+  
 
   const clientId = req.query.clientId as string | undefined;
   const month = currentMonth();
@@ -52,8 +53,7 @@ router.get("/current", async (req, res) => {
 });
 
 router.get("/history", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
+  
 
   const clientId = req.query.clientId as string | undefined;
   const where = clientId ? eq(billingPeriodsTable.clientId, clientId) : undefined;
@@ -77,8 +77,7 @@ router.get("/history", async (req, res) => {
 });
 
 router.get("/entries", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
+  
 
   const { clientId, month } = req.query as { clientId?: string; month?: string };
   const conditions = [];
@@ -107,8 +106,7 @@ router.get("/entries", async (req, res) => {
 });
 
 router.post("/entries", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
+  
 
   const { clientId, consultationId, lawyerId, description, hours, date } = req.body;
   const month = date.substring(0, 7);

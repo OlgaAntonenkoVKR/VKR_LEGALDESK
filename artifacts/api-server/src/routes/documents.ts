@@ -2,13 +2,13 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { documentsTable, usersTable } from "@workspace/db";
 import { eq, and, ilike, or } from "drizzle-orm";
-import { getAuth } from "@clerk/express";
+import { requireAuth } from "../middlewares/authMiddleware";
 
 const router = Router();
 
+router.use(requireAuth);
+
 router.get("/", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
 
   const { clientId, consultationId, type, search } = req.query as Record<string, string>;
 
@@ -44,10 +44,8 @@ router.get("/", async (req, res) => {
 });
 
 router.post("/", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
 
-  const user = await db.query.usersTable.findFirst({ where: eq(usersTable.clerkId, clerkId) });
+  const user = await db.query.usersTable.findFirst({ where: eq(usersTable.id, req.session.userId!) });
   const { clientId, consultationId, title, type, fileName, fileUrl, month } = req.body;
   const [doc] = await db.insert(documentsTable).values({
     clientId, consultationId, title, type, fileName, fileUrl, month,

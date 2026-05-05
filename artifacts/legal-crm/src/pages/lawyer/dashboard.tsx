@@ -2,11 +2,10 @@ import { useListTasks, useListEvents, useListClients } from "@workspace/api-clie
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Link } from "wouter";
-import { useUser } from "@clerk/react";
+import { useAuth } from "@/contexts/AuthContext";
 
 export default function LawyerDashboard() {
-  const { user } = useUser();
+  const { user } = useAuth();
   const assignedToId = user?.id;
 
   const { data: tasks, isLoading: tasksLoading } = useListTasks({ assignedTo: assignedToId, status: "in_progress" });
@@ -50,8 +49,6 @@ export default function LawyerDashboard() {
             </CardContent>
           </Card>
         </div>
-
-        {/* Can add tables or lists here for immediate tasks */}
       </div>
     </AppLayout>
   );

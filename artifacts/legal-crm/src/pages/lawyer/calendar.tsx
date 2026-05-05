@@ -2,12 +2,12 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { useListEvents } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useUser } from "@clerk/react";
+import { useAuth } from "@/contexts/AuthContext";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
 
 export default function LawyerCalendar() {
-  const { user } = useUser();
+  const { user } = useAuth();
   const { data: events, isLoading } = useListEvents({ assignedTo: user?.id });
 
   return (
@@ -28,27 +28,16 @@ export default function LawyerCalendar() {
                 </CardContent>
               </Card>
             ))
-          ) : events?.length === 0 ? (
-            <div className="py-12 text-center text-muted-foreground bg-muted/20 rounded-lg">
-              У вас нет запланированных событий
-            </div>
+          ) : !events?.length ? (
+            <div className="text-muted-foreground text-center py-12">Нет запланированных событий</div>
           ) : (
-            events?.map((event) => (
+            events.map((event: any) => (
               <Card key={event.id}>
-                <CardContent className="p-4 flex flex-col md:flex-row md:items-center gap-4 justify-between">
-                  <div className="flex flex-col">
-                    <span className="font-bold text-lg text-primary">{format(new Date(event.startTime), "HH:mm")}</span>
-                    <span className="text-xs text-muted-foreground">{format(new Date(event.startTime), "dd MMM, EEE", { locale: ru })}</span>
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="font-medium text-lg leading-none mb-1">{event.title}</h3>
-                    {event.description && <p className="text-sm text-muted-foreground">{event.description}</p>}
-                    <div className="flex gap-4 mt-2 text-xs text-muted-foreground">
-                      {event.clientName && <span>Клиент: {event.clientName}</span>}
-                    </div>
-                  </div>
-                  <div className="text-sm border rounded px-3 py-1 bg-muted/30 whitespace-nowrap">
-                    До {format(new Date(event.endTime), "HH:mm")}
+                <CardContent className="p-4">
+                  <div className="font-medium">{event.title}</div>
+                  {event.description && <div className="text-sm text-muted-foreground mt-1">{event.description}</div>}
+                  <div className="text-xs text-muted-foreground mt-2">
+                    {event.startAt && format(new Date(event.startAt), "d MMMM yyyy, HH:mm", { locale: ru })}
                   </div>
                 </CardContent>
               </Card>

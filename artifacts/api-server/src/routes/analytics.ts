@@ -5,13 +5,14 @@ import {
   billingEntriesTable,
 } from "@workspace/db";
 import { eq, count, sum, sql } from "drizzle-orm";
-import { getAuth } from "@clerk/express";
+import { requireAuth } from "../middlewares/authMiddleware";
 
 const router = Router();
 
+router.use(requireAuth);
+
 router.get("/overview", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
+  
 
   const currentMonth = new Date().toISOString().substring(0, 7);
 
@@ -52,8 +53,7 @@ router.get("/overview", async (req, res) => {
 });
 
 router.get("/clients", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
+  
 
   const currentMonth = new Date().toISOString().substring(0, 7);
   const clients = await db.select({ id: clientsTable.id, companyName: clientsTable.companyName }).from(clientsTable);

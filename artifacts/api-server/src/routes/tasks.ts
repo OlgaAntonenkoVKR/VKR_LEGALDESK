@@ -2,13 +2,14 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { tasksTable, clientsTable, usersTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
-import { getAuth } from "@clerk/express";
+import { requireAuth } from "../middlewares/authMiddleware";
 
 const router = Router();
 
+router.use(requireAuth);
+
 router.get("/", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
+  
 
   const { assignedTo, clientId, status, priority } = req.query as Record<string, string>;
   const conditions = [];
@@ -41,8 +42,7 @@ router.get("/", async (req, res) => {
 });
 
 router.post("/", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
+  
 
   const { clientId, consultationId, assignedToId, title, description, priority, dueDate } = req.body;
   const [task] = await db.insert(tasksTable).values({

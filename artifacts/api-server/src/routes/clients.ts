@@ -5,13 +5,14 @@ import {
   tasksTable, billingEntriesTable,
 } from "@workspace/db";
 import { eq, ilike, or, count, and, sum, sql } from "drizzle-orm";
-import { getAuth } from "@clerk/express";
+import { requireAuth } from "../middlewares/authMiddleware";
 
 const router = Router();
 
+router.use(requireAuth);
+
 router.get("/", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
+  
 
   const page = Number(req.query.page) || 1;
   const limit = Number(req.query.limit) || 20;
@@ -52,8 +53,7 @@ router.get("/", async (req, res) => {
 });
 
 router.post("/", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
+  
 
   const { companyName, contactPerson, email, phone, emailDomain, assignedLawyerId, notes } = req.body;
   const [client] = await db.insert(clientsTable).values({

@@ -5,13 +5,13 @@ import {
   clientsTable, usersTable, documentsTable,
 } from "@workspace/db";
 import { eq, and, ilike, count, sql } from "drizzle-orm";
-import { getAuth } from "@clerk/express";
+import { requireAuth } from "../middlewares/authMiddleware";
 
 const router = Router();
 
+router.use(requireAuth);
+
 router.get("/", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
 
   const page = Number(req.query.page) || 1;
   const limit = Number(req.query.limit) || 20;
@@ -72,10 +72,8 @@ router.get("/", async (req, res) => {
 });
 
 router.post("/", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
 
-  const user = await db.query.usersTable.findFirst({ where: eq(usersTable.clerkId, clerkId) });
+  const user = await db.query.usersTable.findFirst({ where: eq(usersTable.id, req.session.userId!) });
 
   const { clientId, legalArea, topicId, title, assignedLawyerId, initialMessage } = req.body;
   const [consultation] = await db.insert(consultationsTable).values({
@@ -155,10 +153,8 @@ router.get("/:consultationId/messages", async (req, res) => {
 
 router.post("/:consultationId/messages", async (req, res) => {
   const { consultationId } = req.params;
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
 
-  const user = await db.query.usersTable.findFirst({ where: eq(usersTable.clerkId, clerkId) });
+  const user = await db.query.usersTable.findFirst({ where: eq(usersTable.id, req.session.userId!) });
   if (!user) return res.status(403).json({ error: "User not found" });
 
   const { content } = req.body;

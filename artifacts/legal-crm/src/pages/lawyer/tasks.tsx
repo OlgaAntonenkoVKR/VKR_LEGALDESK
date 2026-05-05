@@ -7,7 +7,7 @@ import { TaskStatus, TaskPriority } from "@workspace/api-zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CheckCircle, Clock, AlertCircle } from "lucide-react";
-import { useUser } from "@clerk/react";
+import { useAuth } from "@/contexts/AuthContext";
 
 const statusMap: Record<TaskStatus, { label: string, color: "default" | "secondary" | "destructive" | "outline" }> = {
   todo: { label: "К выполнению", color: "secondary" },
@@ -24,7 +24,7 @@ const priorityMap: Record<TaskPriority, { label: string, icon: any, color: strin
 };
 
 export default function LawyerTasks() {
-  const { user } = useUser();
+  const { user } = useAuth();
   const { data: tasksData, isLoading } = useListTasks({ assignedTo: user?.id });
   const updateTask = useUpdateTask();
   const queryClient = useQueryClient();

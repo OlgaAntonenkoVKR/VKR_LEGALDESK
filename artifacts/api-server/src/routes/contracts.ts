@@ -2,13 +2,14 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { contractsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
-import { getAuth } from "@clerk/express";
+import { requireAuth } from "../middlewares/authMiddleware";
 
 const router = Router({ mergeParams: true });
 
+router.use(requireAuth);
+
 router.get("/", async (req, res) => {
-  const { userId: clerkId } = getAuth(req);
-  if (!clerkId) return res.status(401).json({ error: "Unauthorized" });
+  
   const { clientId } = req.params;
   const contracts = await db.select().from(contractsTable)
     .where(eq(contractsTable.clientId, clientId));

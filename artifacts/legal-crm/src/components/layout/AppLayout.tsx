@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { useUser, useClerk } from "@clerk/react";
+import { useAuth } from "@/contexts/AuthContext";
 import {
   LayoutDashboard,
   Users,
@@ -48,11 +48,10 @@ const clientNav: NavItem[] = [
 ];
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
-  const { user } = useUser();
-  const { signOut } = useClerk();
+  const { user, logout } = useAuth();
   const [location] = useLocation();
 
-  const role = user?.publicMetadata?.role as string | undefined;
+  const role = user?.role;
 
   let navItems: NavItem[] = [];
   if (role === "manager") navItems = managerNav;
@@ -81,7 +80,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-background flex">
-      {/* Desktop Sidebar */}
       <aside className="hidden md:flex w-64 flex-col border-r bg-card">
         <div className="h-16 flex items-center px-6 border-b font-bold text-lg text-primary tracking-tight">
           LegalDesk
@@ -96,17 +94,21 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </div>
             <div className="flex flex-col overflow-hidden">
               <span className="text-sm font-medium truncate">{user?.fullName}</span>
-              <span className="text-xs text-muted-foreground truncate">{user?.emailAddresses[0]?.emailAddress}</span>
+              <span className="text-xs text-muted-foreground truncate">{user?.email}</span>
             </div>
           </div>
-          <Button variant="ghost" className="w-full justify-start gap-2 text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => signOut()} data-testid="btn-signout">
+          <Button
+            variant="ghost"
+            className="w-full justify-start gap-2 text-destructive hover:text-destructive hover:bg-destructive/10"
+            onClick={logout}
+            data-testid="btn-signout"
+          >
             <LogOut className="h-4 w-4" />
             Выйти
           </Button>
         </div>
       </aside>
 
-      {/* Mobile Sidebar & Header */}
       <div className="flex-1 flex flex-col min-w-0">
         <header className="md:hidden h-16 border-b flex items-center justify-between px-4 bg-card">
           <div className="font-bold text-lg text-primary">LegalDesk</div>
@@ -124,7 +126,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 <NavLinks />
               </div>
               <div className="p-4 border-t">
-                <Button variant="ghost" className="w-full justify-start gap-2 text-destructive" onClick={() => signOut()}>
+                <Button variant="ghost" className="w-full justify-start gap-2 text-destructive" onClick={logout}>
                   <LogOut className="h-4 w-4" />
                   Выйти
                 </Button>
@@ -133,7 +135,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           </Sheet>
         </header>
 
-        {/* Main Content */}
         <main className="flex-1 overflow-auto p-4 md:p-8">
           <div className="max-w-6xl mx-auto">
             {children}

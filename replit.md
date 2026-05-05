@@ -2,7 +2,7 @@
 
 ## Описание
 
-Полноценная CRM-система для юридической консалтинговой компании. Три роли: клиент, юрист, руководитель.
+Полноценная CRM-система для юридической консалтинговой компании. Четыре роли: admin, клиент, юрист, руководитель.
 
 ## Stack
 
@@ -12,20 +12,21 @@
 - **TypeScript version**: 5.9
 - **Frontend**: React + Vite (artifacts/legal-crm), wouter, TanStack Query, shadcn/ui, recharts
 - **Backend**: Express 5 (artifacts/api-server)
-- **Auth**: Clerk (Replit-managed)
+- **Auth**: Собственная session-based авторизация (express-session + bcryptjs)
 - **Database**: PostgreSQL + Drizzle ORM
 - **Validation**: Zod (`zod/v4`), `drizzle-zod`
 - **API codegen**: Orval (from OpenAPI spec in lib/api-spec/openapi.yaml)
 - **Build**: esbuild (CJS bundle)
+- **Email**: nodemailer (Gmail SMTP через IMAP_USER/IMAP_PASSWORD)
 
 ## Artifacts
 
-- `artifacts/legal-crm` — React+Vite frontend (`/`) — client, lawyer, manager cabinets
+- `artifacts/legal-crm` — React+Vite frontend (`/`) — client, lawyer, manager, admin cabinets
 - `artifacts/api-server` — Express REST API (`/api`)
 
 ## DB Schema (lib/db/src/schema/)
 
-- `users` — пользователи (clerk_id, role: client/lawyer/manager)
+- `users` — пользователи (role: admin/client/lawyer/manager, passwordHash, inviteCode, inviteCodeExpiresAt, inviteStatus)
 - `clients` — клиенты (company, email, assigned lawyer)
 - `employees` — юристы (user_id, specializations)
 - `contracts` — договоры (hourly_rate, subscription_hours)
@@ -45,8 +46,19 @@
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from OpenAPI spec
 - `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
 
+## Auth Flow
+
+- **Login**: POST /api/auth/login → session cookie
+- **Logout**: POST /api/auth/logout
+- **Current user**: GET /api/auth/me
+- **Accept invite**: POST /api/auth/accept-invite (email + code + password)
+- **Admin invite user**: POST /api/admin/users/invite (email + fullName + role)
+- **Initial admin**: `admin@legaldesk.ru` / `admin`
+- Session stored in memory (MemoryStore) — resets on server restart
+
 ## User Roles
 
+- **admin** — `/admin` — управление пользователями, отправка приглашений
 - **client** — personal cabinet: billing, consultations archive, documents, create requests
 - **lawyer** — my clients, my tasks, my consultations, calendar
 - **manager** — all clients/employees, tasks, analytics, broadcast, full calendar
@@ -54,4 +66,12 @@
 ## Important Notes
 
 - After codegen, fix `lib/api-zod/src/index.ts` to only export from `./generated/api` (not `./generated/types`) to avoid TS2308 duplicate export errors
-- Clerk role stored in `user.publicMetadata.role` — set via Clerk dashboard or admin endpoint
+- Session middleware declared in `artifacts/api-server/src/app.ts` — SESSION_SECRET env var required
+- Email invite codes sent via Gmail SMTP (IMAP_USER/IMAP_PASSWORD). If email fails, inviteCode is returned in API response
+- Admin can reset any user's password: PUT /api/admin/users/:id/reset-password
+
+## Gotchas
+
+- MemoryStore sessions are lost on server restart (users must log in again)
+- `clerk_id` column still exists in DB but is nullable — legacy, not used
+- Pre-existing TypeScript type mismatches in client/manager pages (items, totalHours, etc.) are unrelated to auth
