@@ -2,19 +2,40 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import {
   consultationsTable, consultationMessagesTable, topicsTable,
-  clientsTable, usersTable, documentsTable,
+  clientsTable, usersTable, documentsTable, tasksTable, billingEntriesTable, contractsTable,
 } from "@workspace/db";
 import { eq, and, ilike, count, sql } from "drizzle-orm";
 import { requireAuth } from "../middlewares/authMiddleware";
+import { sendConsultationTakenEmail } from "../lib/email";
 
 const router = Router();
 
 router.use(requireAuth);
 
-router.get("/", async (req, res) => {
+function currentMonth() {
+  return new Date().toISOString().substring(0, 7);
+}
 
+function formatDateRu(d: Date) {
+  return d.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+}
+
+async function enrichConsultation(row: any) {
+  const [msgCount] = await db.select({ count: count() }).from(consultationMessagesTable)
+    .where(eq(consultationMessagesTable.consultationId, row.id));
+  const [docCount] = await db.select({ count: count() }).from(documentsTable)
+    .where(eq(documentsTable.consultationId, row.id));
+  return {
+    ...row,
+    hoursSpent: Number(row.hoursSpent),
+    messagesCount: Number(msgCount?.count ?? 0),
+    documentsCount: Number(docCount?.count ?? 0),
+  };
+}
+
+router.get("/", async (req, res) => {
   const page = Number(req.query.page) || 1;
-  const limit = Number(req.query.limit) || 20;
+  const limit = Number(req.query.limit) || 50;
   const offset = (page - 1) * limit;
   const { clientId, legalArea, topicId, assignedTo, status, search } = req.query as Record<string, string>;
 
@@ -38,9 +59,11 @@ router.get("/", async (req, res) => {
       status: consultationsTable.status,
       assignedLawyerId: consultationsTable.assignedLawyerId,
       hoursSpent: consultationsTable.hoursSpent,
+      dueDate: consultationsTable.dueDate,
       createdAt: consultationsTable.createdAt,
       updatedAt: consultationsTable.updatedAt,
       clientName: clientsTable.companyName,
+      clientEmail: clientsTable.email,
       topicName: topicsTable.name,
       assignedLawyerName: usersTable.fullName,
     })
@@ -55,24 +78,11 @@ router.get("/", async (req, res) => {
     db.select({ count: count() }).from(consultationsTable).where(where),
   ]);
 
-  const items = await Promise.all(rows.map(async (row) => {
-    const [msgCount] = await db.select({ count: count() }).from(consultationMessagesTable)
-      .where(eq(consultationMessagesTable.consultationId, row.id));
-    const [docCount] = await db.select({ count: count() }).from(documentsTable)
-      .where(eq(documentsTable.consultationId, row.id));
-    return {
-      ...row,
-      hoursSpent: Number(row.hoursSpent),
-      messagesCount: Number(msgCount?.count ?? 0),
-      documentsCount: Number(docCount?.count ?? 0),
-    };
-  }));
-
+  const items = await Promise.all(rows.map(enrichConsultation));
   return res.json({ items, total: Number(totalResult[0]?.count ?? 0), page, limit });
 });
 
 router.post("/", async (req, res) => {
-
   const user = await db.query.usersTable.findFirst({ where: eq(usersTable.id, req.session.userId!) });
 
   const { clientId, legalArea, topicId, title, assignedLawyerId, initialMessage } = req.body;
@@ -105,9 +115,11 @@ router.get("/:consultationId", async (req, res) => {
     status: consultationsTable.status,
     assignedLawyerId: consultationsTable.assignedLawyerId,
     hoursSpent: consultationsTable.hoursSpent,
+    dueDate: consultationsTable.dueDate,
     createdAt: consultationsTable.createdAt,
     updatedAt: consultationsTable.updatedAt,
     clientName: clientsTable.companyName,
+    clientEmail: clientsTable.email,
     topicName: topicsTable.name,
     assignedLawyerName: usersTable.fullName,
   })
@@ -118,28 +130,92 @@ router.get("/:consultationId", async (req, res) => {
     .where(eq(consultationsTable.id, consultationId));
 
   if (!row) return res.status(404).json({ error: "Not found" });
-
-  const [msgCount] = await db.select({ count: count() }).from(consultationMessagesTable)
-    .where(eq(consultationMessagesTable.consultationId, consultationId));
-  const [docCount] = await db.select({ count: count() }).from(documentsTable)
-    .where(eq(documentsTable.consultationId, consultationId));
-
-  return res.json({
-    ...row,
-    hoursSpent: Number(row.hoursSpent),
-    messagesCount: Number(msgCount?.count ?? 0),
-    documentsCount: Number(docCount?.count ?? 0),
-  });
+  return res.json(await enrichConsultation(row));
 });
 
 router.put("/:consultationId", async (req, res) => {
   const { consultationId } = req.params;
-  const { title, status, assignedLawyerId, hoursSpent, topicId } = req.body;
+  const { title, status, assignedLawyerId, hoursSpent, topicId, dueDate } = req.body;
   const [updated] = await db.update(consultationsTable)
-    .set({ title, status, assignedLawyerId, hoursSpent: hoursSpent != null ? String(hoursSpent) : undefined, topicId, updatedAt: new Date() })
+    .set({
+      title,
+      status,
+      assignedLawyerId,
+      hoursSpent: hoursSpent != null ? String(hoursSpent) : undefined,
+      topicId,
+      dueDate: dueDate ? new Date(dueDate) : undefined,
+      updatedAt: new Date(),
+    })
     .where(eq(consultationsTable.id, consultationId))
     .returning();
   if (!updated) return res.status(404).json({ error: "Not found" });
+  return res.json({ ...updated, hoursSpent: Number(updated.hoursSpent) });
+});
+
+router.post("/:consultationId/take-to-work", async (req, res) => {
+  const { consultationId } = req.params;
+  const { dueDate } = req.body as { dueDate?: string };
+
+  const lawyer = await db.query.usersTable.findFirst({ where: eq(usersTable.id, req.session.userId!) });
+  if (!lawyer) return res.status(403).json({ error: "Forbidden" });
+
+  const [consultation] = await db.select({
+    id: consultationsTable.id,
+    title: consultationsTable.title,
+    clientId: consultationsTable.clientId,
+    status: consultationsTable.status,
+    clientEmail: clientsTable.email,
+    clientName: clientsTable.companyName,
+  })
+    .from(consultationsTable)
+    .leftJoin(clientsTable, eq(consultationsTable.clientId, clientsTable.id))
+    .where(eq(consultationsTable.id, consultationId));
+
+  if (!consultation) return res.status(404).json({ error: "Not found" });
+
+  const dueDateObj = dueDate ? new Date(dueDate) : null;
+  const dueDateStr = dueDateObj ? formatDateRu(dueDateObj) : "не указан";
+
+  const [updated] = await db.update(consultationsTable)
+    .set({
+      status: "in_progress",
+      assignedLawyerId: lawyer.id,
+      dueDate: dueDateObj,
+      updatedAt: new Date(),
+    })
+    .where(eq(consultationsTable.id, consultationId))
+    .returning();
+
+  const systemMsg = `Вопрос принят в работу юристом ${lawyer.fullName}. Срок ответа до ${dueDateStr}.`;
+  await db.insert(consultationMessagesTable).values({
+    consultationId,
+    authorId: lawyer.id,
+    authorName: "Система",
+    authorRole: "lawyer",
+    content: systemMsg,
+    source: "system",
+  });
+
+  await db.insert(tasksTable).values({
+    clientId: consultation.clientId,
+    consultationId,
+    assignedToId: lawyer.id,
+    title: `Консультация: ${consultation.title}`,
+    description: `Срок ответа до ${dueDateStr}`,
+    status: "in_progress",
+    priority: "medium",
+    dueDate: dueDate ? dueDate.substring(0, 10) : undefined,
+  });
+
+  if (consultation.clientEmail) {
+    sendConsultationTakenEmail(
+      consultation.clientEmail,
+      lawyer.fullName,
+      dueDateStr,
+      consultation.title,
+    ).catch(() => {});
+  }
+
   return res.json({ ...updated, hoursSpent: Number(updated.hoursSpent) });
 });
 
@@ -157,6 +233,13 @@ router.post("/:consultationId/messages", async (req, res) => {
   const user = await db.query.usersTable.findFirst({ where: eq(usersTable.id, req.session.userId!) });
   if (!user) return res.status(403).json({ error: "User not found" });
 
+  const [consultation] = await db.select({
+    id: consultationsTable.id,
+    status: consultationsTable.status,
+  }).from(consultationsTable).where(eq(consultationsTable.id, consultationId));
+
+  if (!consultation) return res.status(404).json({ error: "Not found" });
+
   const { content } = req.body;
   const [msg] = await db.insert(consultationMessagesTable).values({
     consultationId,
@@ -167,11 +250,55 @@ router.post("/:consultationId/messages", async (req, res) => {
     source: "web",
   }).returning();
 
-  await db.update(consultationsTable)
-    .set({ updatedAt: new Date() })
-    .where(eq(consultationsTable.id, consultationId));
+  const updates: any = { updatedAt: new Date() };
+  if (user.role === "client" && consultation.status === "closed") {
+    updates.status = "resumed";
+  }
+  await db.update(consultationsTable).set(updates).where(eq(consultationsTable.id, consultationId));
 
-  return res.status(201).json(msg);
+  return res.status(201).json({ ...msg, statusChanged: updates.status ?? null });
+});
+
+router.post("/:consultationId/billing", async (req, res) => {
+  const { consultationId } = req.params;
+  const { description, hours, minutes, notBillable } = req.body as {
+    description?: string;
+    hours?: number;
+    minutes?: number;
+    notBillable?: boolean;
+  };
+
+  if (notBillable) return res.json({ ok: true, billed: false });
+
+  const [consultation] = await db.select({
+    clientId: consultationsTable.clientId,
+  }).from(consultationsTable).where(eq(consultationsTable.id, consultationId));
+
+  if (!consultation) return res.status(404).json({ error: "Not found" });
+
+  const totalHours = (Number(hours ?? 0) + Number(minutes ?? 0) / 60);
+
+  const [contract] = await db.select({ hourlyRate: contractsTable.hourlyRate })
+    .from(contractsTable)
+    .where(and(eq(contractsTable.clientId, consultation.clientId), eq(contractsTable.isActive, true)))
+    .limit(1);
+
+  const rate = Number(contract?.hourlyRate ?? 0);
+  const amount = totalHours * rate;
+  const today = new Date();
+
+  await db.insert(billingEntriesTable).values({
+    clientId: consultation.clientId,
+    consultationId,
+    lawyerId: req.session.userId!,
+    description: description || "Консультация",
+    hours: String(totalHours.toFixed(2)),
+    amount: String(amount.toFixed(2)),
+    date: today.toISOString().substring(0, 10),
+    month: currentMonth(),
+  });
+
+  return res.json({ ok: true, billed: true, hours: totalHours, amount });
 });
 
 export default router;

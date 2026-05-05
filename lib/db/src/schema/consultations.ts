@@ -6,7 +6,7 @@ import { usersTable } from "./users";
 import { topicsTable } from "./topics";
 import { legalAreaEnum } from "./topics";
 
-export const consultationStatusEnum = pgEnum("consultation_status", ["open", "in_progress", "closed", "archived"]);
+export const consultationStatusEnum = pgEnum("consultation_status", ["open", "in_progress", "closed", "archived", "resumed"]);
 
 export const consultationsTable = pgTable("consultations", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
@@ -17,6 +17,7 @@ export const consultationsTable = pgTable("consultations", {
   status: consultationStatusEnum("status").notNull().default("open"),
   assignedLawyerId: text("assigned_lawyer_id").references(() => usersTable.id),
   hoursSpent: numeric("hours_spent", { precision: 8, scale: 2 }).default("0"),
+  dueDate: timestamp("due_date"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

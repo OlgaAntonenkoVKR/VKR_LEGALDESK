@@ -47,3 +47,32 @@ export async function sendInviteEmail(to: string, fullName: string, role: string
     throw err;
   }
 }
+
+export async function sendConsultationTakenEmail(
+  to: string,
+  lawyerName: string,
+  dueDate: string,
+  consultationTitle: string,
+) {
+  const subject = `Re: ${consultationTitle}`;
+  const html = `
+    <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
+      <p>Здравствуйте!</p>
+      <p>Ваш вопрос принят в работу юристом <strong>${lawyerName}</strong>.</p>
+      <p>Срок ответа до: <strong>${dueDate}</strong></p>
+      <p style="color: #666; font-size: 12px;">Это автоматическое сообщение системы LegalDesk.</p>
+    </div>
+  `;
+
+  try {
+    await transporter.sendMail({
+      from: `"LegalDesk" <${process.env.IMAP_USER}>`,
+      to,
+      subject,
+      html,
+    });
+    logger.info({ to }, "Consultation taken email sent");
+  } catch (err) {
+    logger.error({ err, to }, "Failed to send consultation taken email");
+  }
+}

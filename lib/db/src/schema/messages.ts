@@ -4,7 +4,7 @@ import { z } from "zod/v4";
 import { consultationsTable } from "./consultations";
 import { usersTable } from "./users";
 
-export const messageSourceEnum = pgEnum("message_source", ["web", "email"]);
+export const messageSourceEnum = pgEnum("message_source", ["web", "email", "system"]);
 
 export const consultationMessagesTable = pgTable("consultation_messages", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),

@@ -1,55 +1,176 @@
-import { useListConsultations } from "@workspace/api-client-react";
+import { useState } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Link } from "wouter";
+import { Clock, User } from "lucide-react";
+
+type ConsultationStatus = "open" | "in_progress" | "closed" | "resumed" | "archived";
+
+interface Consultation {
+  id: string;
+  title: string;
+  clientName: string;
+  status: ConsultationStatus;
+  assignedLawyerName: string | null;
+  createdAt: string;
+  dueDate: string | null;
+}
+
+const statusConfig: Record<string, { label: string; colLabel: string; color: string; badgeClass: string }> = {
+  new: {
+    label: "Новая",
+    colLabel: "Новые",
+    color: "bg-blue-50 border-blue-200",
+    badgeClass: "bg-blue-100 text-blue-800 border-blue-200",
+  },
+  in_progress: {
+    label: "В работе",
+    colLabel: "В работе",
+    color: "bg-amber-50 border-amber-200",
+    badgeClass: "bg-amber-100 text-amber-800 border-amber-200",
+  },
+  closed: {
+    label: "Завершено",
+    colLabel: "Завершённые",
+    color: "bg-green-50 border-green-200",
+    badgeClass: "bg-green-100 text-green-800 border-green-200",
+  },
+};
+
+function getColKey(status: ConsultationStatus): "new" | "in_progress" | "closed" {
+  if (status === "open" || status === "resumed") return "new";
+  if (status === "in_progress") return "in_progress";
+  return "closed";
+}
+
+function formatTime(dateStr: string) {
+  const d = new Date(dateStr);
+  return d.toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+type FilterStatus = "all" | "open" | "in_progress" | "closed";
 
 export default function LawyerConsultations() {
-  // Pass assignedTo to only fetch lawyer's consultations. For simplicity, we just fetch all and assume the backend filters if role is lawyer, or we could pass user ID if we had it easily here.
-  const { data: consultations, isLoading } = useListConsultations({});
+  const [filter, setFilter] = useState<FilterStatus>("all");
+
+  const { data, isLoading } = useQuery<{ items: Consultation[] }>({
+    queryKey: ["consultations-kanban", filter],
+    queryFn: () => {
+      const params = new URLSearchParams({ limit: "100" });
+      if (filter !== "all") {
+        if (filter === "open") {
+          params.set("status", "open");
+        } else {
+          params.set("status", filter);
+        }
+      }
+      return fetch(`/api/consultations?${params}`, { credentials: "include" }).then(r => r.json());
+    },
+    refetchInterval: 30000,
+  });
+
+  const all = data?.items ?? [];
+
+  const columns: { key: "new" | "in_progress" | "closed"; items: Consultation[] }[] = [
+    { key: "new", items: all.filter(c => getColKey(c.status) === "new") },
+    { key: "in_progress", items: all.filter(c => getColKey(c.status) === "in_progress") },
+    { key: "closed", items: all.filter(c => getColKey(c.status) === "closed") },
+  ];
+
+  const filterButtons: { value: FilterStatus; label: string }[] = [
+    { value: "all", label: "Все" },
+    { value: "open", label: "Новые" },
+    { value: "in_progress", label: "В работе" },
+    { value: "closed", label: "Завершённые" },
+  ];
 
   return (
     <AppLayout>
       <div className="flex flex-col gap-6">
-        <h1 className="text-3xl font-bold tracking-tight">Мои консультации</h1>
-
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {isLoading ? (
-            Array(3).fill(0).map((_, i) => (
-              <Card key={i}>
-                <CardHeader>
-                  <Skeleton className="h-6 w-3/4" />
-                </CardHeader>
-                <CardContent>
-                  <Skeleton className="h-4 w-full mb-2" />
-                </CardContent>
-              </Card>
-            ))
-          ) : consultations?.items.length === 0 ? (
-            <div className="col-span-full py-12 text-center text-muted-foreground">
-              Нет активных консультаций
-            </div>
-          ) : (
-            consultations?.items.map((cons) => (
-              <Link key={cons.id} href={`/lawyer/consultations/${cons.id}`}>
-                <Card className="hover:bg-muted/50 transition-colors cursor-pointer" data-testid={`card-consultation-${cons.id}`}>
-                  <CardHeader className="pb-2 flex flex-row items-start justify-between space-y-0">
-                    <CardTitle className="text-lg font-medium leading-tight">{cons.title}</CardTitle>
-                    <Badge variant={cons.status === "open" ? "default" : "secondary"}>
-                      {cons.status === "open" ? "Открыто" : "В работе"}
-                    </Badge>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-sm text-muted-foreground mt-2">
-                      Клиент: {cons.clientName}
-                    </div>
-                  </CardContent>
-                </Card>
-              </Link>
-            ))
-          )}
+        <div className="flex items-center justify-between flex-wrap gap-3">
+          <h1 className="text-3xl font-bold tracking-tight">Консультации</h1>
+          <div className="flex gap-1.5 flex-wrap">
+            {filterButtons.map(fb => (
+              <Button
+                key={fb.value}
+                variant={filter === fb.value ? "default" : "outline"}
+                size="sm"
+                onClick={() => setFilter(fb.value)}
+              >
+                {fb.label}
+              </Button>
+            ))}
+          </div>
         </div>
+
+        {isLoading ? (
+          <div className="grid md:grid-cols-3 gap-4">
+            {[0, 1, 2].map(i => (
+              <div key={i} className="flex flex-col gap-3">
+                <Skeleton className="h-8 w-32" />
+                {Array(3).fill(0).map((_, j) => <Skeleton key={j} className="h-28 w-full rounded-xl" />)}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="grid md:grid-cols-3 gap-4 items-start">
+            {columns.map(col => {
+              const cfg = statusConfig[col.key];
+              return (
+                <div key={col.key} className="flex flex-col gap-3">
+                  <div className={`flex items-center justify-between px-3 py-2 rounded-lg border ${cfg.color}`}>
+                    <span className="font-semibold text-sm">{cfg.colLabel}</span>
+                    <Badge variant="outline" className={`text-xs ${cfg.badgeClass}`}>
+                      {col.items.length}
+                    </Badge>
+                  </div>
+
+                  {col.items.length === 0 ? (
+                    <div className="text-center text-sm text-muted-foreground py-8 border-2 border-dashed rounded-xl">
+                      Нет консультаций
+                    </div>
+                  ) : (
+                    col.items.map(cons => (
+                      <Link key={cons.id} href={`/lawyer/consultations/${cons.id}`}>
+                        <Card className="hover:shadow-md transition-shadow cursor-pointer border hover:border-primary/30">
+                          <CardHeader className="pb-2 pt-3 px-4">
+                            <div className="flex items-start justify-between gap-2">
+                              <CardTitle className="text-sm font-medium leading-snug line-clamp-2">
+                                {cons.title}
+                              </CardTitle>
+                              <span className={`shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded border ${cfg.badgeClass}`}>
+                                {cons.status === "resumed" ? "Возобновлено" : cfg.label}
+                              </span>
+                            </div>
+                          </CardHeader>
+                          <CardContent className="px-4 pb-3 space-y-1.5">
+                            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                              <span className="font-medium text-foreground truncate">{cons.clientName || "—"}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                              <Clock className="h-3 w-3 shrink-0" />
+                              <span>{formatTime(cons.createdAt)}</span>
+                            </div>
+                            {cons.assignedLawyerName && (
+                              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                <User className="h-3 w-3 shrink-0" />
+                                <span>{cons.assignedLawyerName}</span>
+                              </div>
+                            )}
+                          </CardContent>
+                        </Card>
+                      </Link>
+                    ))
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </AppLayout>
   );
