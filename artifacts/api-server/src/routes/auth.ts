@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { usersTable } from "@workspace/db";
+import { usersTable, employeesTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 
@@ -86,6 +86,19 @@ router.post("/accept-invite", async (req, res) => {
   await db.update(usersTable)
     .set({ passwordHash, inviteCode: null, inviteCodeExpiresAt: null, inviteStatus: "active" })
     .where(eq(usersTable.id, user.id));
+
+  if (user.role === "lawyer") {
+    const existing = await db.select({ id: employeesTable.id })
+      .from(employeesTable)
+      .where(eq(employeesTable.userId, user.id))
+      .limit(1);
+    if (!existing.length) {
+      await db.insert(employeesTable).values({
+        userId: user.id,
+        specializations: [],
+      });
+    }
+  }
 
   return res.json({ ok: true });
 });

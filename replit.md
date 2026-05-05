@@ -63,6 +63,16 @@
 - **lawyer** — my clients, my tasks, my consultations, calendar
 - **manager** — all clients/employees, tasks, analytics, broadcast, full calendar
 
+## Recent Changes (May 2026)
+
+- **Admin invite clients**: when role=client, form shows companyName + contact person + position; client record auto-created in `clients` table
+- **Employee auto-register**: lawyer accepts invite → employee record auto-created in `employees` table
+- **Manager clients list**: shows lawyer + contract number/date (no contactPerson)
+- **Client detail page**: inline company name edit (pencil icon), separate Details card edit, updated summary (activeTasks, doneTasks, billingAmount) with period filter (month/quarter/half/year/custom), Contract card with PDF print, removed "Договоры" tab
+- **Summary API**: `/api/clients/:id/summary?period=quarter` supports period filtering
+- **Contract API**: `PUT /api/clients/:id/contract` upserts the active contract
+- **DB additions**: `clients.position`, `contracts.contractNumber`, `contracts.legalAreas`, `contracts.subscriptionAmount`
+
 ## Important Notes
 
 - After codegen, fix `lib/api-zod/src/index.ts` to only export from `./generated/api` (not `./generated/types`) to avoid TS2308 duplicate export errors

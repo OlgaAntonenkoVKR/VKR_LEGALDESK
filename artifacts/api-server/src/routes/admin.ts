@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { usersTable } from "@workspace/db";
+import { usersTable, clientsTable, employeesTable } from "@workspace/db";
 import { eq, ne } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { requireRole } from "../middlewares/authMiddleware";
@@ -25,10 +25,21 @@ router.get("/users", async (req, res) => {
 });
 
 router.post("/users/invite", async (req, res) => {
-  const { email, fullName, role } = req.body as { email?: string; fullName?: string; role?: string };
+  const { email, fullName, role, companyName, position } = req.body as {
+    email?: string;
+    fullName?: string;
+    role?: string;
+    companyName?: string;
+    position?: string;
+  };
+
   if (!email || !fullName || !role) {
     return res.status(400).json({ error: "Email, имя и роль обязательны" });
   }
+  if (role === "client" && !companyName) {
+    return res.status(400).json({ error: "Для клиента обязательно название компании" });
+  }
+
   const allowedRoles = ["client", "lawyer", "manager"];
   if (!allowedRoles.includes(role)) {
     return res.status(400).json({ error: "Недопустимая роль" });
@@ -50,6 +61,16 @@ router.post("/users/invite", async (req, res) => {
     inviteCodeExpiresAt,
     inviteStatus: "pending",
   }).returning();
+
+  if (role === "client") {
+    await db.insert(clientsTable).values({
+      companyName: companyName!,
+      contactPerson: fullName,
+      email: email.toLowerCase().trim(),
+      userId: user.id,
+      ...(position ? { position } : {}),
+    } as any);
+  }
 
   try {
     await sendInviteEmail(user.email, user.fullName, user.role, inviteCode);

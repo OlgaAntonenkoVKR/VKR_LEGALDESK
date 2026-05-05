@@ -61,12 +61,12 @@ export default function ManagerTasks() {
                 </CardContent>
               </Card>
             ))
-          ) : tasksData?.items?.length === 0 ? (
+          ) : (tasksData as any)?.items?.length === 0 ? (
             <div className="col-span-full py-12 text-center text-muted-foreground">
               Задачи не найдены
             </div>
           ) : (
-            tasksData?.items.map((task) => {
+            (tasksData as any)?.items?.map((task: any) => {
               const PIcon = priorityMap[task.priority].icon;
               return (
                 <Card key={task.id} data-testid={`card-task-${task.id}`}>

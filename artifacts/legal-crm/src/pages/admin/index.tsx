@@ -36,6 +36,14 @@ interface User {
   createdAt: string;
 }
 
+interface InviteForm {
+  email: string;
+  fullName: string;
+  role: string;
+  companyName: string;
+  position: string;
+}
+
 function useAdminUsers() {
   return useQuery<User[]>({
     queryKey: ["admin-users"],
@@ -49,14 +57,16 @@ export default function AdminPage() {
   const queryClient = useQueryClient();
   const { data: users, isLoading } = useAdminUsers();
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ email: "", fullName: "", role: "lawyer" });
+  const [form, setForm] = useState<InviteForm>({ email: "", fullName: "", role: "lawyer", companyName: "", position: "" });
   const [lastInviteCode, setLastInviteCode] = useState<{ code: string; email: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
   if (!user || user.role !== "admin") return <Redirect to="/" />;
 
+  const isClient = form.role === "client";
+
   const inviteMutation = useMutation({
-    mutationFn: (data: typeof form) =>
+    mutationFn: (data: InviteForm) =>
       fetch("/api/admin/users/invite", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -69,7 +79,7 @@ export default function AdminPage() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["admin-users"] });
       setLastInviteCode({ code: data.inviteCode, email: data.email });
-      setForm({ email: "", fullName: "", role: "lawyer" });
+      setForm({ email: "", fullName: "", role: "lawyer", companyName: "", position: "" });
       toast({ title: "Пользователь приглашён", description: `Код отправлен на ${data.email}` });
     },
     onError: (err: Error) => {
@@ -145,15 +155,7 @@ export default function AdminPage() {
                     required
                   />
                 </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label>Полное имя</Label>
-                  <Input
-                    placeholder="Иванов Иван Иванович"
-                    value={form.fullName}
-                    onChange={(e) => setForm(f => ({ ...f, fullName: e.target.value }))}
-                    required
-                  />
-                </div>
+
                 <div className="flex flex-col gap-1.5">
                   <Label>Роль</Label>
                   <Select value={form.role} onValueChange={(v) => setForm(f => ({ ...f, role: v }))}>
@@ -167,6 +169,48 @@ export default function AdminPage() {
                     </SelectContent>
                   </Select>
                 </div>
+
+                {isClient ? (
+                  <>
+                    <div className="flex flex-col gap-1.5">
+                      <Label>Название компании</Label>
+                      <Input
+                        placeholder="ООО «Ромашка»"
+                        value={form.companyName}
+                        onChange={(e) => setForm(f => ({ ...f, companyName: e.target.value }))}
+                        required
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <Label>Фамилия Имя представителя</Label>
+                      <Input
+                        placeholder="Иванов Иван Иванович"
+                        value={form.fullName}
+                        onChange={(e) => setForm(f => ({ ...f, fullName: e.target.value }))}
+                        required
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <Label>Должность представителя</Label>
+                      <Input
+                        placeholder="Генеральный директор"
+                        value={form.position}
+                        onChange={(e) => setForm(f => ({ ...f, position: e.target.value }))}
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-col gap-1.5">
+                    <Label>Фамилия Имя</Label>
+                    <Input
+                      placeholder="Иванов Иван Иванович"
+                      value={form.fullName}
+                      onChange={(e) => setForm(f => ({ ...f, fullName: e.target.value }))}
+                      required
+                    />
+                  </div>
+                )}
+
                 <Button type="submit" disabled={inviteMutation.isPending}>
                   {inviteMutation.isPending ? "Отправка..." : "Отправить приглашение"}
                 </Button>

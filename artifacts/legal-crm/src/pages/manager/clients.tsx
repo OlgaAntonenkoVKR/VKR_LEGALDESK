@@ -4,10 +4,17 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Link } from "wouter";
-import { Search, Plus } from "lucide-react";
+import { Search, Plus, FileText } from "lucide-react";
 import { useState } from "react";
 import { useDebounce } from "@/hooks/use-debounce";
+
+function formatDate(dateStr: string | null | undefined) {
+  if (!dateStr) return null;
+  const d = new Date(dateStr);
+  return d.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+}
 
 export default function ManagerClients() {
   const [search, setSearch] = useState("");
@@ -53,24 +60,34 @@ export default function ManagerClients() {
                 </CardContent>
               </Card>
             ))
-          ) : clientsData?.items.length === 0 ? (
+          ) : (clientsData as any)?.items?.length === 0 ? (
             <div className="col-span-full py-12 text-center text-muted-foreground">
               Клиенты не найдены
             </div>
           ) : (
-            clientsData?.items.map((client) => (
+            (clientsData as any)?.items?.map((client: any) => (
               <Link key={client.id} href={`/manager/clients/${client.id}`}>
                 <Card className="hover:bg-muted/50 transition-colors cursor-pointer" data-testid={`card-client-${client.id}`}>
                   <CardHeader className="pb-2">
                     <CardTitle className="text-lg">{client.companyName}</CardTitle>
                   </CardHeader>
-                  <CardContent>
-                    <p className="text-sm text-muted-foreground mb-1">
-                      Контактное лицо: {client.contactPerson || "Не указано"}
-                    </p>
+                  <CardContent className="space-y-1.5">
                     <p className="text-sm text-muted-foreground">
                       Юрист: {client.assignedLawyerName || "Не назначен"}
                     </p>
+                    {client.contractNumber ? (
+                      <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                        <FileText className="h-3.5 w-3.5 flex-shrink-0" />
+                        <span>
+                          {client.contractNumber}
+                          {client.contractStartDate && (
+                            <span className="ml-1 text-xs">от {formatDate(client.contractStartDate)}</span>
+                          )}
+                        </span>
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground italic">Договор не заключён</p>
+                    )}
                   </CardContent>
                 </Card>
               </Link>

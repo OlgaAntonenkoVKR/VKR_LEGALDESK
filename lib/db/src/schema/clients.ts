@@ -7,6 +7,7 @@ export const clientsTable = pgTable("clients", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
   companyName: text("company_name").notNull(),
   contactPerson: text("contact_person"),
+  position: text("position"),
   email: text("email").notNull(),
   phone: text("phone"),
   emailDomain: text("email_domain"),
