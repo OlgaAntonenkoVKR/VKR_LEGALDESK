@@ -6,9 +6,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ArrowLeft, Send, Clock, User, Paperclip } from "lucide-react";
+import { ArrowLeft, Send, User, Paperclip, FileText, Download, X } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
@@ -34,6 +33,9 @@ interface Message {
   authorRole: string;
   content: string;
   source: string;
+  fileUrl?: string | null;
+  fileName?: string | null;
+  fileSize?: number | null;
   createdAt: string;
 }
 
@@ -56,6 +58,13 @@ function formatDateInput(dateStr: string | null | undefined) {
   return new Date(dateStr).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
 }
 
+function formatFileSize(bytes: number | null | undefined) {
+  if (!bytes) return "";
+  if (bytes < 1024) return `${bytes} Б`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} МБ`;
+}
+
 export default function LawyerConsultationDetail() {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
@@ -70,8 +79,10 @@ export default function LawyerConsultationDetail() {
   const [billingHours, setBillingHours] = useState("0");
   const [billingMinutes, setBillingMinutes] = useState("0");
   const [notBillable, setNotBillable] = useState(false);
-  const [lastMsgId, setLastMsgId] = useState<string | null>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: consultation, isLoading } = useQuery<Consultation>({
     queryKey: ["consultation", id],
@@ -112,18 +123,18 @@ export default function LawyerConsultationDetail() {
   });
 
   const sendMsgMutation = useMutation({
-    mutationFn: (content: string) =>
+    mutationFn: (payload: { content?: string; fileUrl?: string; fileName?: string; fileSize?: number }) =>
       fetch(`/api/consultations/${id}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ content }),
+        body: JSON.stringify(payload),
       }).then(r => r.json()),
-    onSuccess: (data) => {
-      setLastMsgId(data.id);
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["consultation-messages", id] });
       queryClient.invalidateQueries({ queryKey: ["consultation", id] });
       setMsgText("");
+      setPendingFile(null);
       setBillingOpen(true);
     },
     onError: () => toast({ title: "Ошибка при отправке", variant: "destructive" }),
@@ -155,9 +166,26 @@ export default function LawyerConsultationDetail() {
     onError: () => toast({ title: "Ошибка биллинга", variant: "destructive" }),
   });
 
-  const handleSend = () => {
-    if (!msgText.trim()) return;
-    sendMsgMutation.mutate(msgText.trim());
+  const handleSend = async () => {
+    if (!msgText.trim() && !pendingFile) return;
+
+    if (pendingFile) {
+      setUploading(true);
+      try {
+        const form = new FormData();
+        form.append("file", pendingFile);
+        const res = await fetch("/api/upload", { method: "POST", credentials: "include", body: form });
+        if (!res.ok) throw new Error("Upload failed");
+        const { fileUrl, fileName, fileSize } = await res.json();
+        sendMsgMutation.mutate({ content: msgText.trim() || undefined, fileUrl, fileName, fileSize });
+      } catch {
+        toast({ title: "Ошибка загрузки файла", variant: "destructive" });
+      } finally {
+        setUploading(false);
+      }
+    } else {
+      sendMsgMutation.mutate({ content: msgText.trim() });
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -166,12 +194,20 @@ export default function LawyerConsultationDetail() {
     }
   };
 
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) setPendingFile(file);
+    e.target.value = "";
+  };
+
   const canTakeToWork =
     consultation &&
     (consultation.status === "open" || consultation.status === "resumed");
 
   const isMyConsultation = consultation?.assignedLawyerId === user?.id;
   const canReply = consultation && consultation.status !== "closed" && consultation.status !== "archived";
+
+  const isSending = sendMsgMutation.isPending || uploading;
 
   if (isLoading) {
     return (
@@ -322,7 +358,30 @@ export default function LawyerConsultationDetail() {
                         ? "bg-primary text-primary-foreground rounded-tr-sm"
                         : "bg-muted rounded-tl-sm"
                     }`}>
-                      {msg.content}
+                      {msg.fileUrl ? (
+                        <div className="flex flex-col gap-1.5">
+                          <a
+                            href={msg.fileUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={`flex items-center gap-2 underline underline-offset-2 ${isLawyer ? "text-primary-foreground/90" : "text-foreground"}`}
+                          >
+                            <FileText className="h-4 w-4 shrink-0" />
+                            <span className="truncate max-w-[200px]">{msg.fileName || msg.content}</span>
+                            <Download className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                          </a>
+                          {msg.fileSize && (
+                            <span className={`text-xs ${isLawyer ? "text-primary-foreground/60" : "text-muted-foreground"}`}>
+                              {formatFileSize(msg.fileSize)}
+                            </span>
+                          )}
+                          {msg.content && msg.content !== msg.fileName && (
+                            <p className="mt-1 text-sm">{msg.content}</p>
+                          )}
+                        </div>
+                      ) : (
+                        msg.content
+                      )}
                     </div>
                   </div>
                 );
@@ -336,6 +395,16 @@ export default function LawyerConsultationDetail() {
         {(canReply || isMyConsultation) && (
           <Card>
             <CardContent className="px-4 py-3 flex flex-col gap-2">
+              {pendingFile && (
+                <div className="flex items-center gap-2 p-2 bg-muted rounded-lg text-sm">
+                  <FileText className="h-4 w-4 text-muted-foreground shrink-0" />
+                  <span className="flex-1 truncate">{pendingFile.name}</span>
+                  <span className="text-xs text-muted-foreground">{formatFileSize(pendingFile.size)}</span>
+                  <button onClick={() => setPendingFile(null)} className="text-muted-foreground hover:text-foreground">
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
               <Textarea
                 placeholder="Введите сообщение... (Ctrl+Enter для отправки)"
                 value={msgText}
@@ -343,21 +412,33 @@ export default function LawyerConsultationDetail() {
                 onKeyDown={handleKeyDown}
                 rows={3}
                 className="resize-none"
-                disabled={sendMsgMutation.isPending}
+                disabled={isSending}
               />
               <div className="flex items-center justify-between">
-                <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground" disabled>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  className="hidden"
+                  onChange={handleFileSelect}
+                />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="gap-1.5 text-muted-foreground"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isSending}
+                >
                   <Paperclip className="h-4 w-4" />
                   Прикрепить файл
                 </Button>
                 <Button
                   size="sm"
                   className="gap-1.5"
-                  disabled={!msgText.trim() || sendMsgMutation.isPending}
+                  disabled={(!msgText.trim() && !pendingFile) || isSending}
                   onClick={handleSend}
                 >
                   <Send className="h-3.5 w-3.5" />
-                  {sendMsgMutation.isPending ? "Отправка..." : "Отправить"}
+                  {isSending ? "Отправка..." : "Отправить"}
                 </Button>
               </div>
             </CardContent>

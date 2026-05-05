@@ -245,15 +245,41 @@ router.post("/:consultationId/messages", async (req, res) => {
 
   if (!consultation) return res.status(404).json({ error: "Not found" });
 
-  const { content } = req.body;
+  const { content, fileUrl, fileName, fileSize } = req.body;
+
+  const msgContent = content?.trim() || (fileName ? fileName : "");
+  if (!msgContent && !fileUrl) return res.status(400).json({ error: "content or file required" });
+
   const [msg] = await db.insert(consultationMessagesTable).values({
     consultationId,
     authorId: user.id,
     authorName: user.fullName,
     authorRole: user.role,
-    content,
+    content: msgContent,
     source: "web",
+    fileUrl: fileUrl || null,
+    fileName: fileName || null,
+    fileSize: fileSize ? Number(fileSize) : null,
   }).returning();
+
+  // Если прикреплён файл — сохраняем в раздел документов клиента
+  if (fileUrl && fileName) {
+    const [cons] = await db.select({ clientId: consultationsTable.clientId })
+      .from(consultationsTable).where(eq(consultationsTable.id, consultationId));
+    if (cons) {
+      const docType = (user.role === "client") ? "incoming" : "outgoing";
+      await db.insert(documentsTable).values({
+        clientId: cons.clientId,
+        consultationId,
+        title: fileName,
+        type: docType,
+        fileUrl,
+        fileName,
+        fileSize: fileSize ? Number(fileSize) : null,
+        uploadedById: user.id,
+      });
+    }
+  }
 
   const updates: any = { updatedAt: new Date() };
   if (user.role === "client" && consultation.status === "closed") {
@@ -267,7 +293,7 @@ router.post("/:consultationId/messages", async (req, res) => {
       consultation.clientEmail,
       user.fullName,
       consultation.title,
-      content,
+      content || `[Файл: ${fileName}]`,
     ).catch(() => {});
   }
 

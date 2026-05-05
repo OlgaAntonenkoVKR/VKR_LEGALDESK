@@ -14,6 +14,7 @@ import billingRouter from "./billing";
 import calendarRouter from "./calendar";
 import analyticsRouter from "./analytics";
 import notificationsRouter from "./notifications";
+import uploadRouter from "./upload";
 
 const router: IRouter = Router();
 
@@ -32,5 +33,6 @@ router.use("/billing", billingRouter);
 router.use("/events", calendarRouter);
 router.use("/analytics", analyticsRouter);
 router.use("/notifications", notificationsRouter);
+router.use("/upload", uploadRouter);
 
 export default router;

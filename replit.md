@@ -83,6 +83,14 @@
 - `POST /api/consultations/:id/billing` — add billing entry, body: `{description, hours, minutes, notBillable}`
 - `POST /api/consultations/:id/messages` — if client sends in closed → status=resumed
 
+## File Attachments in Chat
+
+- Upload endpoint: `POST /api/upload` (multer, 20 MB limit) → returns `{fileUrl, fileName, fileSize}`
+- Files stored in `artifacts/api-server/uploads/`, served at `/api/uploads/:filename`
+- `consultation_messages` has `file_url`, `file_name`, `file_size` columns
+- File messages auto-saved to `documents` table: client uploads → type=`incoming`, lawyer/manager → type=`outgoing`
+- ClientDetailPage documents tab: two sub-tabs "От клиента" / "От юристов"
+
 ## Important Notes
 
 - After codegen, fix `lib/api-zod/src/index.ts` to only export from `./generated/api` (not `./generated/types`) to avoid TS2308 duplicate export errors

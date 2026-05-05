@@ -7,7 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, Edit2, Pencil, Download, FileText, ListTodo, CheckSquare, Banknote, Users, MessageSquare, Clock } from "lucide-react";
+import { ArrowLeft, Edit2, Pencil, Download, FileText, ListTodo, CheckSquare, Banknote, Users, MessageSquare, Clock, ExternalLink } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
@@ -65,6 +65,93 @@ interface ClientDetailPageProps {
   backHref: string;
   clientLinkBase?: string;
   consultationLinkBase?: string;
+}
+
+function formatFileSize(bytes: number | null | undefined) {
+  if (!bytes) return "";
+  if (bytes < 1024) return `${bytes} Б`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} МБ`;
+}
+
+interface DocItem {
+  id: string;
+  title: string;
+  fileName: string;
+  fileUrl: string | null;
+  fileSize: number | null;
+  uploadedByName: string | null;
+  createdAt: string;
+  consultationId: string | null;
+  type: string;
+}
+
+function DocumentsTab({ clientId }: { clientId: string }) {
+  const { data: clientDocs = [], isLoading: clientLoading } = useQuery<DocItem[]>({
+    queryKey: ["client-docs-incoming", clientId],
+    queryFn: () => fetch(`/api/documents?clientId=${clientId}&type=incoming`, { credentials: "include" }).then(r => r.json()).then(d => Array.isArray(d) ? d : []),
+    enabled: !!clientId,
+  });
+  const { data: lawyerDocs = [], isLoading: lawyerLoading } = useQuery<DocItem[]>({
+    queryKey: ["client-docs-outgoing", clientId],
+    queryFn: () => fetch(`/api/documents?clientId=${clientId}&type=outgoing`, { credentials: "include" }).then(r => r.json()).then(d => Array.isArray(d) ? d : []),
+    enabled: !!clientId,
+  });
+
+  const renderList = (docs: DocItem[], loading: boolean, emptyText: string) => {
+    if (loading) return <Skeleton className="h-20 w-full" />;
+    if (!docs.length) return <p className="text-sm text-muted-foreground text-center py-6">{emptyText}</p>;
+    return (
+      <div className="flex flex-col gap-2">
+        {docs.map(doc => (
+          <div key={doc.id} className="flex items-center gap-3 p-3 border rounded-lg bg-background hover:bg-muted/40 transition-colors">
+            <FileText className="h-5 w-5 text-muted-foreground shrink-0" />
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium truncate">{doc.title || doc.fileName}</p>
+              <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
+                {doc.uploadedByName && <span>{doc.uploadedByName}</span>}
+                {doc.uploadedByName && <span>·</span>}
+                <span>{new Date(doc.createdAt).toLocaleDateString("ru-RU", { day: "numeric", month: "short", year: "numeric" })}</span>
+                {doc.fileSize && <span>· {formatFileSize(doc.fileSize)}</span>}
+              </div>
+            </div>
+            {doc.fileUrl && (
+              <a
+                href={doc.fileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0"
+              >
+                <Button variant="outline" size="sm" className="gap-1.5 h-8">
+                  <Download className="h-3.5 w-3.5" />
+                  Скачать
+                </Button>
+              </a>
+            )}
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  return (
+    <Tabs defaultValue="from-client">
+      <TabsList className="mb-4">
+        <TabsTrigger value="from-client">
+          Документы от клиента {clientDocs.length > 0 && <Badge variant="secondary" className="ml-1.5">{clientDocs.length}</Badge>}
+        </TabsTrigger>
+        <TabsTrigger value="from-lawyer">
+          Документы от юристов {lawyerDocs.length > 0 && <Badge variant="secondary" className="ml-1.5">{lawyerDocs.length}</Badge>}
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent value="from-client">
+        {renderList(clientDocs, clientLoading, "Клиент не прикреплял файлов")}
+      </TabsContent>
+      <TabsContent value="from-lawyer">
+        {renderList(lawyerDocs, lawyerLoading, "Юристы не прикрепляли файлов")}
+      </TabsContent>
+    </Tabs>
+  );
 }
 
 const consultationStatusLabel: Record<string, { text: string; cls: string }> = {
@@ -751,11 +838,7 @@ export function ClientDetailPage({ readOnly = false, backHref, consultationLinkB
           </TabsContent>
 
           <TabsContent value="documents">
-            <Card>
-              <CardContent className="py-8 text-center text-muted-foreground">
-                Раздел документов (в разработке)
-              </CardContent>
-            </Card>
+            <DocumentsTab clientId={id || ""} />
           </TabsContent>
 
           <TabsContent value="billing">
