@@ -84,6 +84,7 @@ function ClerkProviderWithRoutes() {
   return (
     <ClerkProvider
       publishableKey={clerkPubKey}
+      clerkJSUrl="https://unpkg.com/@clerk/clerk-js@6/dist/clerk.browser.js"
       appearance={clerkAppearance}
       signInUrl={`${basePath}/sign-in`}
       signUpUrl={`${basePath}/sign-up`}

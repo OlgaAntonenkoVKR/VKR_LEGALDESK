@@ -23,7 +23,6 @@ timeoutMs = 20000
 
 [userenv.shared]
 VITE_CLERK_PUBLISHABLE_KEY = "pk_test_bW9kZWwtb3lzdGVyLTIxLmNsZXJrLmFjY291bnRzLmRldiQ"
-IMAP_PASSWORD = "gupexfpjobibmumn"
 
 [nix]
 channel = "stable-25_05"
