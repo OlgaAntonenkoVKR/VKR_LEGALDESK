@@ -105,6 +105,7 @@ async function pollMailbox(): Promise<void> {
         host: IMAP_HOST!,
         port: IMAP_PORT,
         tls: IMAP_TLS,
+        tlsOptions: { rejectUnauthorized: false },
         authTimeout: 10000,
       },
     });
