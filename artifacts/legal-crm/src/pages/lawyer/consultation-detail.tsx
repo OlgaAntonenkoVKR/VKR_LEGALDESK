@@ -81,7 +81,10 @@ export default function LawyerConsultationDetail() {
 
   const { data: messages = [], isLoading: msgsLoading } = useQuery<Message[]>({
     queryKey: ["consultation-messages", id],
-    queryFn: () => fetch(`/api/consultations/${id}/messages`, { credentials: "include" }).then(r => r.json()),
+    queryFn: () =>
+      fetch(`/api/consultations/${id}/messages`, { credentials: "include" })
+        .then(r => r.json())
+        .then(data => Array.isArray(data) ? data : []),
     enabled: !!id,
     refetchInterval: 15000,
   });
@@ -163,8 +166,7 @@ export default function LawyerConsultationDetail() {
 
   const canTakeToWork =
     consultation &&
-    (consultation.status === "open" || consultation.status === "resumed") &&
-    !consultation.assignedLawyerId;
+    (consultation.status === "open" || consultation.status === "resumed");
 
   const isMyConsultation = consultation?.assignedLawyerId === user?.id;
   const canReply = consultation && consultation.status !== "closed" && consultation.status !== "archived";

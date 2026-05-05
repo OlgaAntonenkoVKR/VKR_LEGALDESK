@@ -7,7 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, Edit2, Pencil, Download, FileText, ListTodo, CheckSquare, Banknote, Users } from "lucide-react";
+import { ArrowLeft, Edit2, Pencil, Download, FileText, ListTodo, CheckSquare, Banknote, Users, MessageSquare, Clock } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
@@ -64,9 +64,18 @@ interface ClientDetailPageProps {
   readOnly?: boolean;
   backHref: string;
   clientLinkBase?: string;
+  consultationLinkBase?: string;
 }
 
-export function ClientDetailPage({ readOnly = false, backHref }: ClientDetailPageProps) {
+const consultationStatusLabel: Record<string, { text: string; cls: string }> = {
+  open: { text: "Новая", cls: "bg-blue-100 text-blue-800" },
+  resumed: { text: "Возобновлена", cls: "bg-orange-100 text-orange-800" },
+  in_progress: { text: "В работе", cls: "bg-amber-100 text-amber-800" },
+  closed: { text: "Завершена", cls: "bg-green-100 text-green-800" },
+  archived: { text: "Архив", cls: "bg-gray-100 text-gray-800" },
+};
+
+export function ClientDetailPage({ readOnly = false, backHref, consultationLinkBase }: ClientDetailPageProps) {
   const { id } = useParams<{ id: string }>();
   const [, navigate] = useLocation();
   const { data: client, isLoading: clientLoading } = useGetClient(id || "", {
@@ -90,6 +99,12 @@ export function ClientDetailPage({ readOnly = false, backHref }: ClientDetailPag
     queryKey: ["client-representatives", id],
     queryFn: () => fetch(`/api/clients/${id}/representatives`, { credentials: "include" }).then(r => r.json()),
     enabled: !!id,
+  });
+
+  const { data: consultationsData, isLoading: consultationsLoading } = useQuery<{ items: any[]; total: number }>({
+    queryKey: ["client-consultations", id],
+    queryFn: () => fetch(`/api/consultations?clientId=${id}&limit=100`, { credentials: "include" }).then(r => r.json()),
+    enabled: !!id && activeTab === "consultations",
   });
 
   const summaryQueryKey = ["client-summary", id, period, customStart, customEnd];
@@ -671,11 +686,60 @@ export function ClientDetailPage({ readOnly = false, backHref }: ClientDetailPag
           </TabsContent>
 
           <TabsContent value="consultations">
-            <Card>
-              <CardContent className="py-8 text-center text-muted-foreground">
-                Раздел консультаций (в разработке)
-              </CardContent>
-            </Card>
+            <div className="flex flex-col gap-3">
+              {consultationsLoading ? (
+                Array(3).fill(0).map((_, i) => <Skeleton key={i} className="h-20 w-full" />)
+              ) : !consultationsData?.items?.length ? (
+                <Card>
+                  <CardContent className="py-8 text-center text-muted-foreground">
+                    Консультаций пока нет
+                  </CardContent>
+                </Card>
+              ) : (
+                consultationsData.items.map((cons: any) => {
+                  const sl = consultationStatusLabel[cons.status] ?? { text: cons.status, cls: "bg-gray-100 text-gray-800" };
+                  const card = (
+                    <Card className={`${consultationLinkBase ? "hover:shadow-md transition-shadow cursor-pointer hover:border-primary/30" : ""}`}>
+                      <CardContent className="px-4 py-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex-1 min-w-0">
+                            <p className="font-medium text-sm leading-snug">{cons.title}</p>
+                            <div className="flex items-center gap-3 mt-1.5 flex-wrap">
+                              <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${sl.cls}`}>{sl.text}</span>
+                              {cons.topicName && (
+                                <span className="text-xs text-muted-foreground">{cons.topicName}</span>
+                              )}
+                              {cons.assignedLawyerName && (
+                                <span className="text-xs text-muted-foreground">Юрист: <span className="text-foreground">{cons.assignedLawyerName}</span></span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex flex-col items-end gap-1 shrink-0 text-xs text-muted-foreground">
+                            <div className="flex items-center gap-1">
+                              <Clock className="h-3 w-3" />
+                              {new Date(cons.createdAt).toLocaleDateString("ru-RU", { day: "numeric", month: "short" })}
+                            </div>
+                            {cons.messagesCount > 0 && (
+                              <div className="flex items-center gap-1">
+                                <MessageSquare className="h-3 w-3" />
+                                {cons.messagesCount}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                  return consultationLinkBase ? (
+                    <Link key={cons.id} href={`${consultationLinkBase}/${cons.id}`}>
+                      {card}
+                    </Link>
+                  ) : (
+                    <div key={cons.id}>{card}</div>
+                  );
+                })
+              )}
+            </div>
           </TabsContent>
 
           <TabsContent value="tasks">
