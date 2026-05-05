@@ -85,6 +85,7 @@ function ClerkProviderWithRoutes() {
     <ClerkProvider
       publishableKey={clerkPubKey}
       __internal_clerkJSUrl={`${window.location.origin}/clerk.browser.js`}
+      __internal_clerkUIUrl={`${window.location.origin}/ui.browser.js`}
       appearance={clerkAppearance}
       signInUrl={`${basePath}/sign-in`}
       signUpUrl={`${basePath}/sign-up`}

@@ -55,12 +55,12 @@ export default function LawyerTasks() {
                 </CardContent>
               </Card>
             ))
-          ) : tasksData?.items.length === 0 ? (
+          ) : tasksData?.items?.length === 0 ? (
             <div className="col-span-full py-12 text-center text-muted-foreground bg-muted/20 rounded-lg">
               У вас нет назначенных задач
             </div>
           ) : (
-            tasksData?.items.map((task) => {
+            tasksData?.items?.map((task) => {
               const PIcon = priorityMap[task.priority].icon;
               return (
                 <Card key={task.id} data-testid={`card-task-${task.id}`}>
