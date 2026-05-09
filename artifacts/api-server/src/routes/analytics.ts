@@ -12,8 +12,6 @@ const router = Router();
 router.use(requireAuth);
 
 router.get("/overview", async (req, res) => {
-  
-
   const currentMonth = new Date().toISOString().substring(0, 7);
 
   const [totalClients] = await db.select({ count: count() }).from(clientsTable);
@@ -53,8 +51,6 @@ router.get("/overview", async (req, res) => {
 });
 
 router.get("/clients", async (req, res) => {
-  
-
   const currentMonth = new Date().toISOString().substring(0, 7);
   const clients = await db.select({ id: clientsTable.id, companyName: clientsTable.companyName }).from(clientsTable);
 
@@ -81,6 +77,8 @@ router.get("/clients", async (req, res) => {
 });
 
 // Lawyer personal dashboard stats
+// When called with section=avg|time|revenue, returns filtered data for that section.
+// Without section param, returns counts + in-progress + top-clients + myClients (no date filter).
 router.get("/lawyer-stats", async (req, res) => {
   const lawyerId = req.session.userId!;
   const { startDate, endDate, clientIds } = req.query as Record<string, string>;
@@ -90,7 +88,7 @@ router.get("/lawyer-stats", async (req, res) => {
   const end = endDate ? new Date(endDate) : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
   const clientIdList = clientIds ? clientIds.split(",").filter(Boolean) : [];
 
-  // Consultation counts
+  // ── All consultations for this lawyer (no date filter — for counts/in-progress/top-clients) ──
   const allMyCons = await db.select({
     id: consultationsTable.id,
     status: consultationsTable.status,
@@ -105,22 +103,49 @@ router.get("/lawyer-stats", async (req, res) => {
     .leftJoin(clientsTable, eq(consultationsTable.clientId, clientsTable.id))
     .where(eq(consultationsTable.assignedLawyerId, lawyerId));
 
-  const newCount = await db.select({ count: count() }).from(consultationsTable)
-    .where(sql`status IN ('open', 'resumed')`);
+  const newCount = allMyCons.filter(c => c.status === "open" || c.status === "resumed").length;
   const inProgressList = allMyCons.filter(c => c.status === "in_progress");
-  const closedList = allMyCons.filter(c => c.status === "closed");
   const overdueList = inProgressList.filter(c => c.dueDate && new Date(c.dueDate) < now);
 
-  // Avg response time (hours): closed consultations — from createdAt to updatedAt
-  let avgResponseHours = 0;
-  if (closedList.length > 0) {
-    const totalMs = closedList.reduce((acc, c) => {
-      return acc + (new Date(c.updatedAt).getTime() - new Date(c.createdAt).getTime());
-    }, 0);
-    avgResponseHours = totalMs / closedList.length / 3600000;
+  // ── Avg response time — filtered by date range (use updatedAt of closed cons) + clientIds ──
+  let avgFilteredClosed = allMyCons.filter(c => c.status === "closed");
+
+  // Filter by date range: closed (updatedAt) within start..end
+  const startStr = start.toISOString().substring(0, 10);
+  const endStr = end.toISOString().substring(0, 10);
+  avgFilteredClosed = avgFilteredClosed.filter(c => {
+    const d = c.updatedAt.toString().substring(0, 10);
+    return d >= startStr && d <= endStr;
+  });
+
+  // Filter by clientIds
+  if (clientIdList.length) {
+    avgFilteredClosed = avgFilteredClosed.filter(c => clientIdList.includes(c.clientId));
   }
 
-  // Billing entries for this lawyer in date range, optionally filtered by clients
+  let avgResponseHours = 0;
+  if (avgFilteredClosed.length > 0) {
+    const totalMs = avgFilteredClosed.reduce((acc, c) => {
+      return acc + (new Date(c.updatedAt).getTime() - new Date(c.createdAt).getTime());
+    }, 0);
+    avgResponseHours = totalMs / avgFilteredClosed.length / 3600000;
+  }
+
+  // Avg response time broken down by client (within the filtered period)
+  const avgByClientMap = new Map<string, { clientName: string; totalMs: number; count: number }>();
+  for (const c of avgFilteredClosed) {
+    const ms = new Date(c.updatedAt).getTime() - new Date(c.createdAt).getTime();
+    const existing = avgByClientMap.get(c.clientId) ?? { clientName: c.clientName || "—", totalMs: 0, count: 0 };
+    avgByClientMap.set(c.clientId, { ...existing, totalMs: existing.totalMs + ms, count: existing.count + 1 });
+  }
+  const avgByClient = [...avgByClientMap.entries()].map(([clientId, v]) => ({
+    clientId,
+    clientName: v.clientName,
+    avgHours: v.totalMs / v.count / 3600000,
+    closedCount: v.count,
+  }));
+
+  // ── Billing entries — filtered by date range + clientIds ──
   const billingConditions: any[] = [eq(billingEntriesTable.lawyerId, lawyerId)];
   if (clientIdList.length) billingConditions.push(inArray(billingEntriesTable.clientId, clientIdList));
 
@@ -133,7 +158,11 @@ router.get("/lawyer-stats", async (req, res) => {
   })
     .from(billingEntriesTable)
     .leftJoin(clientsTable, eq(billingEntriesTable.clientId, clientsTable.id))
-    .where(and(...billingConditions, gte(billingEntriesTable.date, start.toISOString().substring(0, 10)), lte(billingEntriesTable.date, end.toISOString().substring(0, 10))));
+    .where(and(
+      ...billingConditions,
+      gte(billingEntriesTable.date, startStr),
+      lte(billingEntriesTable.date, endStr),
+    ));
 
   // Group by date
   const byDateMap = new Map<string, { hours: number; amount: number }>();
@@ -161,7 +190,7 @@ router.get("/lawyer-stats", async (req, res) => {
   }
   const billingByClient = [...byClientMap.entries()].map(([clientId, v]) => ({ clientId, ...v }));
 
-  // Top 3 clients by consultation count
+  // ── Top 3 clients by consultation count (no date filter) ──
   const clientConsMap = new Map<string, { clientName: string; consultations: typeof allMyCons }>();
   for (const c of allMyCons) {
     const existing = clientConsMap.get(c.clientId) ?? { clientName: c.clientName || "—", consultations: [] };
@@ -181,7 +210,7 @@ router.get("/lawyer-stats", async (req, res) => {
     .sort((a, b) => b.consultationCount - a.consultationCount)
     .slice(0, 3);
 
-  // In-progress consultations list (for task list block)
+  // In-progress consultations list
   const inProgressConsultations = inProgressList.map(c => ({
     id: c.id,
     title: c.title,
@@ -191,7 +220,7 @@ router.get("/lawyer-stats", async (req, res) => {
     isOverdue: !!(c.dueDate && new Date(c.dueDate) < now),
   }));
 
-  // Clients list (for filter dropdown in dashboard)
+  // Clients list (for filter chips)
   const myClientIds = [...new Set(allMyCons.map(c => c.clientId))];
   const myClients = myClientIds.map(cid => {
     const cons = allMyCons.find(c => c.clientId === cid);
@@ -199,11 +228,12 @@ router.get("/lawyer-stats", async (req, res) => {
   });
 
   return res.json({
-    newCount: Number(newCount[0]?.count ?? 0),
+    newCount,
     inProgressCount: inProgressList.length,
-    closedCount: closedList.length,
+    closedCount: allMyCons.filter(c => c.status === "closed").length,
     overdueCount: overdueList.length,
     avgResponseHours,
+    avgByClient,
     billingByDate,
     billingByClient,
     topClients,
