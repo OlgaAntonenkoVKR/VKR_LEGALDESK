@@ -26,7 +26,9 @@ const managerNav: NavItem[] = [
   { title: "Дашборд", href: "/manager", icon: LayoutDashboard },
   { title: "Клиенты", href: "/manager/clients", icon: Users },
   { title: "Сотрудники", href: "/manager/employees", icon: Briefcase },
-  { title: "Задачи", href: "/manager/tasks", icon: MessageSquare },
+  { title: "Консультации", href: "/manager/consultations", icon: MessageSquare },
+  { title: "Задачи", href: "/manager/tasks", icon: FileText },
+  { title: "Биллинг", href: "/manager/billing", icon: CreditCard },
   { title: "Календарь", href: "/manager/calendar", icon: Calendar },
   { title: "Аналитика", href: "/manager/analytics", icon: BarChart },
   { title: "Рассылка", href: "/manager/broadcast", icon: Megaphone },
@@ -37,6 +39,7 @@ const lawyerNav: NavItem[] = [
   { title: "Клиенты", href: "/lawyer/clients", icon: Users },
   { title: "Консультации", href: "/lawyer/consultations", icon: MessageSquare },
   { title: "Задачи", href: "/lawyer/tasks", icon: FileText },
+  { title: "Биллинг", href: "/lawyer/billing", icon: CreditCard },
   { title: "Календарь", href: "/lawyer/calendar", icon: Calendar },
 ];
 

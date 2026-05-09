@@ -1,12 +1,13 @@
 import { useState, useEffect } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Link, useSearch } from "wouter";
-import { Clock, User, AlertCircle } from "lucide-react";
+import { Clock, User, AlertCircle, Bell } from "lucide-react";
 
 type ConsultationStatus = "open" | "in_progress" | "closed" | "resumed" | "archived";
 
@@ -60,6 +61,7 @@ function formatDate(dateStr: string) {
 type FilterStatus = "all" | "open" | "in_progress" | "closed";
 
 export default function LawyerConsultations() {
+  const { user } = useAuth();
   const search = useSearch();
   const params = new URLSearchParams(search);
   const initialFilter = (params.get("filter") as FilterStatus) || "all";
@@ -148,11 +150,15 @@ export default function LawyerConsultations() {
                   ) : (
                     col.items.map(cons => {
                       const isOverdue = col.key === "in_progress" && cons.dueDate && new Date(cons.dueDate) < now;
+                      const assignedToMe = col.key === "new" && cons.assignedLawyerId === user?.id;
                       return (
                         <Link key={cons.id} href={`/lawyer/consultations/${cons.id}`}>
                           <Card className="hover:shadow-md transition-shadow cursor-pointer border hover:border-primary/30 relative">
                             {isOverdue && (
                               <span className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white" title="Просрочено" />
+                            )}
+                            {assignedToMe && !isOverdue && (
+                              <span className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-blue-500 ring-2 ring-white" title="Назначено руководителем" />
                             )}
                             <CardHeader className="pb-2 pt-3 px-4">
                               <div className="flex items-start gap-2 pr-4">

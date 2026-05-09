@@ -6,6 +6,7 @@ import LawyerClients from "@/pages/lawyer/clients";
 import LawyerClientDetail from "@/pages/lawyer/client-detail";
 import LawyerTasks from "@/pages/lawyer/tasks";
 import LawyerCalendar from "@/pages/lawyer/calendar";
+import LawyerBilling from "@/pages/lawyer/billing";
 
 export default function LawyerRoutes() {
   return (
@@ -16,6 +17,7 @@ export default function LawyerRoutes() {
       <Route path="/lawyer/clients/:id" component={LawyerClientDetail} />
       <Route path="/lawyer/clients" component={LawyerClients} />
       <Route path="/lawyer/tasks" component={LawyerTasks} />
+      <Route path="/lawyer/billing" component={LawyerBilling} />
       <Route path="/lawyer/calendar" component={LawyerCalendar} />
     </Switch>
   );

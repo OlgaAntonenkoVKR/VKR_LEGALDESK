@@ -219,6 +219,44 @@ router.post("/:consultationId/take-to-work", async (req, res) => {
   return res.json({ ...updated, hoursSpent: Number(updated.hoursSpent) });
 });
 
+router.post("/:consultationId/assign", async (req, res) => {
+  const { consultationId } = req.params;
+  const { lawyerId, dueDate } = req.body as { lawyerId: string; dueDate?: string };
+
+  if (!lawyerId) return res.status(400).json({ error: "lawyerId required" });
+
+  const lawyer = await db.query.usersTable.findFirst({ where: eq(usersTable.id, lawyerId) });
+  if (!lawyer) return res.status(404).json({ error: "Lawyer not found" });
+
+  const manager = await db.query.usersTable.findFirst({ where: eq(usersTable.id, req.session.userId!) });
+
+  const dueDateObj = dueDate ? new Date(dueDate) : null;
+  const dueDateStr = dueDateObj ? formatDateRu(dueDateObj) : null;
+
+  const [updated] = await db.update(consultationsTable)
+    .set({
+      assignedLawyerId: lawyerId,
+      dueDate: dueDateObj,
+      updatedAt: new Date(),
+    })
+    .where(eq(consultationsTable.id, consultationId))
+    .returning();
+
+  if (!updated) return res.status(404).json({ error: "Not found" });
+
+  const systemMsg = `Руководитель ${manager?.fullName ?? "менеджер"} назначил консультацию юристу ${lawyer.fullName}.${dueDateStr ? ` Срок: ${dueDateStr}.` : ""}`;
+  await db.insert(consultationMessagesTable).values({
+    consultationId,
+    authorId: req.session.userId!,
+    authorName: "Система",
+    authorRole: "manager",
+    content: systemMsg,
+    source: "system",
+  });
+
+  return res.json({ ...updated, hoursSpent: Number(updated.hoursSpent) });
+});
+
 router.get("/:consultationId/messages", async (req, res) => {
   const { consultationId } = req.params;
   const messages = await db.select().from(consultationMessagesTable)

@@ -215,7 +215,7 @@ export default function ManagerCalendar() {
               Событий не запланировано
             </div>
           ) : (
-            events?.map((event) => (
+            events?.filter(event => event.startTime && !isNaN(new Date(event.startTime).getTime())).map((event) => (
               <Card key={event.id}>
                 <CardContent className="p-4 flex flex-col md:flex-row md:items-center gap-4 justify-between">
                   <div className="flex flex-col">
@@ -230,9 +230,11 @@ export default function ManagerCalendar() {
                       {event.lawyerName && <span>Юрист: {event.lawyerName}</span>}
                     </div>
                   </div>
-                  <div className="text-sm border rounded px-3 py-1 bg-muted/30">
-                    До {format(new Date(event.endTime), "HH:mm")}
-                  </div>
+                  {event.endTime && !isNaN(new Date(event.endTime).getTime()) && (
+                    <div className="text-sm border rounded px-3 py-1 bg-muted/30">
+                      До {format(new Date(event.endTime), "HH:mm")}
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             ))

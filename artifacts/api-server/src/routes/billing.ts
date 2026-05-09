@@ -77,12 +77,11 @@ router.get("/history", async (req, res) => {
 });
 
 router.get("/entries", async (req, res) => {
-  
-
-  const { clientId, month } = req.query as { clientId?: string; month?: string };
+  const { clientId, month, lawyerId } = req.query as { clientId?: string; month?: string; lawyerId?: string };
   const conditions = [];
   if (clientId) conditions.push(eq(billingEntriesTable.clientId, clientId));
   if (month) conditions.push(eq(billingEntriesTable.month, month));
+  if (lawyerId) conditions.push(eq(billingEntriesTable.lawyerId, lawyerId));
 
   const where = conditions.length ? and(...conditions) : undefined;
   const entries = await db.select({

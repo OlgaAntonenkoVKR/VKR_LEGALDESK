@@ -242,4 +242,113 @@ router.get("/lawyer-stats", async (req, res) => {
   });
 });
 
+router.get("/manager-stats", async (req, res) => {
+  const { startDate, endDate } = req.query as Record<string, string>;
+  const now = new Date();
+  const start = startDate ? new Date(startDate) : new Date(now.getFullYear(), now.getMonth(), 1);
+  const end = endDate ? new Date(endDate) : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+  const startStr = start.toISOString().substring(0, 10);
+  const endStr = end.toISOString().substring(0, 10);
+
+  const allCons = await db.select({
+    id: consultationsTable.id,
+    status: consultationsTable.status,
+    dueDate: consultationsTable.dueDate,
+    clientId: consultationsTable.clientId,
+    assignedLawyerId: consultationsTable.assignedLawyerId,
+    createdAt: consultationsTable.createdAt,
+    updatedAt: consultationsTable.updatedAt,
+    clientName: clientsTable.companyName,
+  })
+    .from(consultationsTable)
+    .leftJoin(clientsTable, eq(consultationsTable.clientId, clientsTable.id));
+
+  const newCount = allCons.filter(c => c.status === "open" || c.status === "resumed").length;
+  const inProgressList = allCons.filter(c => c.status === "in_progress");
+  const closedList = allCons.filter(c => c.status === "closed");
+  const overdueList = inProgressList.filter(c => c.dueDate && new Date(c.dueDate) < now);
+
+  const closedInPeriod = closedList.filter(c => {
+    const d = c.updatedAt.toString().substring(0, 10);
+    return d >= startStr && d <= endStr;
+  });
+  let avgResponseHours = 0;
+  if (closedInPeriod.length > 0) {
+    const totalMs = closedInPeriod.reduce((acc, c) =>
+      acc + (new Date(c.updatedAt).getTime() - new Date(c.createdAt).getTime()), 0);
+    avgResponseHours = totalMs / closedInPeriod.length / 3600000;
+  }
+
+  const lawyers = await db.select({
+    id: usersTable.id,
+    fullName: usersTable.fullName,
+    email: usersTable.email,
+  }).from(usersTable).where(eq(usersTable.role, "lawyer"));
+
+  const perLawyerAvg = lawyers.map(l => {
+    const lCons = allCons.filter(c => c.assignedLawyerId === l.id);
+    const lClosed = lCons.filter(c => c.status === "closed" && (() => {
+      const d = c.updatedAt.toString().substring(0, 10);
+      return d >= startStr && d <= endStr;
+    })());
+    let lAvg = 0;
+    if (lClosed.length > 0) {
+      const total = lClosed.reduce((acc, c) =>
+        acc + (new Date(c.updatedAt).getTime() - new Date(c.createdAt).getTime()), 0);
+      lAvg = total / lClosed.length / 3600000;
+    }
+    const lInProgress = lCons.filter(c => c.status === "in_progress");
+    const lOverdue = lInProgress.filter(c => c.dueDate && new Date(c.dueDate) < now);
+    return {
+      lawyerId: l.id,
+      lawyerName: l.fullName,
+      lawyerEmail: l.email,
+      avgHours: lAvg,
+      closedCount: lClosed.length,
+      inProgressCount: lInProgress.length,
+      overdueCount: lOverdue.length,
+    };
+  });
+
+  const billingEntries = await db.select({
+    clientId: billingEntriesTable.clientId,
+    hours: billingEntriesTable.hours,
+    amount: billingEntriesTable.amount,
+    clientName: clientsTable.companyName,
+  })
+    .from(billingEntriesTable)
+    .leftJoin(clientsTable, eq(billingEntriesTable.clientId, clientsTable.id))
+    .where(and(
+      gte(billingEntriesTable.date, startStr),
+      lte(billingEntriesTable.date, endStr),
+    ));
+
+  const byClientMap = new Map<string, { clientName: string; hours: number; amount: number; consultationCount: number }>();
+  for (const e of billingEntries) {
+    const existing = byClientMap.get(e.clientId) ?? { clientName: e.clientName || "—", hours: 0, amount: 0, consultationCount: 0 };
+    byClientMap.set(e.clientId, {
+      ...existing,
+      hours: existing.hours + Number(e.hours),
+      amount: existing.amount + Number(e.amount),
+    });
+  }
+  for (const c of allCons) {
+    if (!byClientMap.has(c.clientId)) continue;
+    const existing = byClientMap.get(c.clientId)!;
+    byClientMap.set(c.clientId, { ...existing, consultationCount: existing.consultationCount + 1 });
+  }
+  const billingByClient = [...byClientMap.entries()].map(([clientId, v]) => ({ clientId, ...v }))
+    .sort((a, b) => b.amount - a.amount);
+
+  return res.json({
+    newCount,
+    inProgressCount: inProgressList.length,
+    closedCount: closedList.length,
+    overdueCount: overdueList.length,
+    avgResponseHours,
+    perLawyerAvg,
+    billingByClient,
+  });
+});
+
 export default router;

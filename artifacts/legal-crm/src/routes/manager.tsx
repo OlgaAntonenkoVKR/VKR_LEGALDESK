@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Switch, Route } from "wouter";
 import ManagerDashboard from "@/pages/manager/dashboard";
 import ManagerClients from "@/pages/manager/clients";
@@ -10,6 +9,9 @@ import ManagerNewTask from "@/pages/manager/task-new";
 import ManagerCalendar from "@/pages/manager/calendar";
 import ManagerBroadcast from "@/pages/manager/broadcast";
 import ManagerAnalytics from "@/pages/manager/analytics";
+import ManagerConsultations from "@/pages/manager/consultations";
+import ManagerConsultationDetail from "@/pages/manager/consultation-detail";
+import ManagerBillingPage from "@/pages/manager/billing";
 
 export default function ManagerRoutes() {
   return (
@@ -21,6 +23,9 @@ export default function ManagerRoutes() {
       <Route path="/manager/employees" component={ManagerEmployees} />
       <Route path="/manager/tasks/new" component={ManagerNewTask} />
       <Route path="/manager/tasks" component={ManagerTasks} />
+      <Route path="/manager/consultations/:id" component={ManagerConsultationDetail} />
+      <Route path="/manager/consultations" component={ManagerConsultations} />
+      <Route path="/manager/billing" component={ManagerBillingPage} />
       <Route path="/manager/calendar" component={ManagerCalendar} />
       <Route path="/manager/broadcast" component={ManagerBroadcast} />
       <Route path="/manager/analytics" component={ManagerAnalytics} />
