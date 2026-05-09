@@ -4,7 +4,7 @@ import {
   clientsTable, usersTable, consultationsTable, tasksTable,
   billingEntriesTable,
 } from "@workspace/db";
-import { eq, count, sum, sql } from "drizzle-orm";
+import { eq, count, sum, sql, and, lt, gte, lte, inArray } from "drizzle-orm";
 import { requireAuth } from "../middlewares/authMiddleware";
 
 const router = Router();
@@ -78,6 +78,138 @@ router.get("/clients", async (req, res) => {
   }));
 
   return res.json(result);
+});
+
+// Lawyer personal dashboard stats
+router.get("/lawyer-stats", async (req, res) => {
+  const lawyerId = req.session.userId!;
+  const { startDate, endDate, clientIds } = req.query as Record<string, string>;
+
+  const now = new Date();
+  const start = startDate ? new Date(startDate) : new Date(now.getFullYear(), now.getMonth(), 1);
+  const end = endDate ? new Date(endDate) : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+  const clientIdList = clientIds ? clientIds.split(",").filter(Boolean) : [];
+
+  // Consultation counts
+  const allMyCons = await db.select({
+    id: consultationsTable.id,
+    status: consultationsTable.status,
+    dueDate: consultationsTable.dueDate,
+    clientId: consultationsTable.clientId,
+    title: consultationsTable.title,
+    createdAt: consultationsTable.createdAt,
+    updatedAt: consultationsTable.updatedAt,
+    clientName: clientsTable.companyName,
+  })
+    .from(consultationsTable)
+    .leftJoin(clientsTable, eq(consultationsTable.clientId, clientsTable.id))
+    .where(eq(consultationsTable.assignedLawyerId, lawyerId));
+
+  const newCount = await db.select({ count: count() }).from(consultationsTable)
+    .where(sql`status IN ('open', 'resumed')`);
+  const inProgressList = allMyCons.filter(c => c.status === "in_progress");
+  const closedList = allMyCons.filter(c => c.status === "closed");
+  const overdueList = inProgressList.filter(c => c.dueDate && new Date(c.dueDate) < now);
+
+  // Avg response time (hours): closed consultations — from createdAt to updatedAt
+  let avgResponseHours = 0;
+  if (closedList.length > 0) {
+    const totalMs = closedList.reduce((acc, c) => {
+      return acc + (new Date(c.updatedAt).getTime() - new Date(c.createdAt).getTime());
+    }, 0);
+    avgResponseHours = totalMs / closedList.length / 3600000;
+  }
+
+  // Billing entries for this lawyer in date range, optionally filtered by clients
+  const billingConditions: any[] = [eq(billingEntriesTable.lawyerId, lawyerId)];
+  if (clientIdList.length) billingConditions.push(inArray(billingEntriesTable.clientId, clientIdList));
+
+  const billingEntries = await db.select({
+    date: billingEntriesTable.date,
+    hours: billingEntriesTable.hours,
+    amount: billingEntriesTable.amount,
+    clientId: billingEntriesTable.clientId,
+    clientName: clientsTable.companyName,
+  })
+    .from(billingEntriesTable)
+    .leftJoin(clientsTable, eq(billingEntriesTable.clientId, clientsTable.id))
+    .where(and(...billingConditions, gte(billingEntriesTable.date, start.toISOString().substring(0, 10)), lte(billingEntriesTable.date, end.toISOString().substring(0, 10))));
+
+  // Group by date
+  const byDateMap = new Map<string, { hours: number; amount: number }>();
+  for (const e of billingEntries) {
+    const d = e.date;
+    const existing = byDateMap.get(d) ?? { hours: 0, amount: 0 };
+    byDateMap.set(d, {
+      hours: existing.hours + Number(e.hours),
+      amount: existing.amount + Number(e.amount),
+    });
+  }
+  const billingByDate = [...byDateMap.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, v]) => ({ date, ...v }));
+
+  // Group by client
+  const byClientMap = new Map<string, { clientName: string; hours: number; amount: number }>();
+  for (const e of billingEntries) {
+    const existing = byClientMap.get(e.clientId) ?? { clientName: e.clientName || "—", hours: 0, amount: 0 };
+    byClientMap.set(e.clientId, {
+      clientName: existing.clientName,
+      hours: existing.hours + Number(e.hours),
+      amount: existing.amount + Number(e.amount),
+    });
+  }
+  const billingByClient = [...byClientMap.entries()].map(([clientId, v]) => ({ clientId, ...v }));
+
+  // Top 3 clients by consultation count
+  const clientConsMap = new Map<string, { clientName: string; consultations: typeof allMyCons }>();
+  for (const c of allMyCons) {
+    const existing = clientConsMap.get(c.clientId) ?? { clientName: c.clientName || "—", consultations: [] };
+    existing.consultations.push(c);
+    clientConsMap.set(c.clientId, existing);
+  }
+  const topClients = [...clientConsMap.entries()]
+    .map(([clientId, v]) => {
+      const closed = v.consultations.filter(c => c.status === "closed");
+      let avgResp = 0;
+      if (closed.length > 0) {
+        const total = closed.reduce((acc, c) => acc + (new Date(c.updatedAt).getTime() - new Date(c.createdAt).getTime()), 0);
+        avgResp = total / closed.length / 3600000;
+      }
+      return { clientId, clientName: v.clientName, consultationCount: v.consultations.length, avgResponseHours: avgResp };
+    })
+    .sort((a, b) => b.consultationCount - a.consultationCount)
+    .slice(0, 3);
+
+  // In-progress consultations list (for task list block)
+  const inProgressConsultations = inProgressList.map(c => ({
+    id: c.id,
+    title: c.title,
+    clientName: c.clientName,
+    clientId: c.clientId,
+    dueDate: c.dueDate,
+    isOverdue: !!(c.dueDate && new Date(c.dueDate) < now),
+  }));
+
+  // Clients list (for filter dropdown in dashboard)
+  const myClientIds = [...new Set(allMyCons.map(c => c.clientId))];
+  const myClients = myClientIds.map(cid => {
+    const cons = allMyCons.find(c => c.clientId === cid);
+    return { id: cid, name: cons?.clientName || cid };
+  });
+
+  return res.json({
+    newCount: Number(newCount[0]?.count ?? 0),
+    inProgressCount: inProgressList.length,
+    closedCount: closedList.length,
+    overdueCount: overdueList.length,
+    avgResponseHours,
+    billingByDate,
+    billingByClient,
+    topClients,
+    inProgressConsultations,
+    myClients,
+  });
 });
 
 export default router;

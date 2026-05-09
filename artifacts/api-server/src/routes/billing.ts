@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { billingEntriesTable, billingPeriodsTable, clientsTable, usersTable, contractsTable } from "@workspace/db";
-import { eq, and, sum, count } from "drizzle-orm";
+import { eq, and, sum, count, gte, lte, inArray } from "drizzle-orm";
 import { requireAuth } from "../middlewares/authMiddleware";
 
 const router = Router();

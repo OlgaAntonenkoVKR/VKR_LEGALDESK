@@ -1,12 +1,12 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Link } from "wouter";
-import { Clock, User } from "lucide-react";
+import { Link, useSearch } from "wouter";
+import { Clock, User, AlertCircle } from "lucide-react";
 
 type ConsultationStatus = "open" | "in_progress" | "closed" | "resumed" | "archived";
 
@@ -16,6 +16,7 @@ interface Consultation {
   clientName: string;
   status: ConsultationStatus;
   assignedLawyerName: string | null;
+  assignedLawyerId: string | null;
   createdAt: string;
   dueDate: string | null;
 }
@@ -52,21 +53,32 @@ function formatTime(dateStr: string) {
   return d.toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
+function formatDate(dateStr: string) {
+  return new Date(dateStr).toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+}
+
 type FilterStatus = "all" | "open" | "in_progress" | "closed";
 
 export default function LawyerConsultations() {
-  const [filter, setFilter] = useState<FilterStatus>("all");
+  const search = useSearch();
+  const params = new URLSearchParams(search);
+  const initialFilter = (params.get("filter") as FilterStatus) || "all";
+
+  const [filter, setFilter] = useState<FilterStatus>(initialFilter);
+
+  // Update filter when URL changes (e.g. navigating from dashboard)
+  useEffect(() => {
+    setFilter(initialFilter);
+  }, [initialFilter]);
+
+  const now = new Date();
 
   const { data, isLoading } = useQuery<{ items: Consultation[] }>({
     queryKey: ["consultations-kanban", filter],
     queryFn: () => {
       const params = new URLSearchParams({ limit: "100" });
       if (filter !== "all") {
-        if (filter === "open") {
-          params.set("status", "open");
-        } else {
-          params.set("status", filter);
-        }
+        params.set("status", filter);
       }
       return fetch(`/api/consultations?${params}`, { credentials: "include" }).then(r => r.json());
     },
@@ -134,37 +146,49 @@ export default function LawyerConsultations() {
                       Нет консультаций
                     </div>
                   ) : (
-                    col.items.map(cons => (
-                      <Link key={cons.id} href={`/lawyer/consultations/${cons.id}`}>
-                        <Card className="hover:shadow-md transition-shadow cursor-pointer border hover:border-primary/30">
-                          <CardHeader className="pb-2 pt-3 px-4">
-                            <div className="flex items-start justify-between gap-2">
-                              <CardTitle className="text-sm font-medium leading-snug line-clamp-2">
-                                {cons.title}
-                              </CardTitle>
-                              <span className={`shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded border ${cfg.badgeClass}`}>
-                                {cons.status === "resumed" ? "Возобновлено" : cfg.label}
-                              </span>
-                            </div>
-                          </CardHeader>
-                          <CardContent className="px-4 pb-3 space-y-1.5">
-                            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                              <span className="font-medium text-foreground truncate">{cons.clientName || "—"}</span>
-                            </div>
-                            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                              <Clock className="h-3 w-3 shrink-0" />
-                              <span>{formatTime(cons.createdAt)}</span>
-                            </div>
-                            {cons.assignedLawyerName && (
-                              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                                <User className="h-3 w-3 shrink-0" />
-                                <span>{cons.assignedLawyerName}</span>
-                              </div>
+                    col.items.map(cons => {
+                      const isOverdue = col.key === "in_progress" && cons.dueDate && new Date(cons.dueDate) < now;
+                      return (
+                        <Link key={cons.id} href={`/lawyer/consultations/${cons.id}`}>
+                          <Card className="hover:shadow-md transition-shadow cursor-pointer border hover:border-primary/30 relative">
+                            {isOverdue && (
+                              <span className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white" title="Просрочено" />
                             )}
-                          </CardContent>
-                        </Card>
-                      </Link>
-                    ))
+                            <CardHeader className="pb-2 pt-3 px-4">
+                              <div className="flex items-start gap-2 pr-4">
+                                <CardTitle className="text-sm font-medium leading-snug line-clamp-2">
+                                  {cons.title}
+                                </CardTitle>
+                                <span className={`shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded border ${cfg.badgeClass}`}>
+                                  {cons.status === "resumed" ? "Возобновлено" : cfg.label}
+                                </span>
+                              </div>
+                            </CardHeader>
+                            <CardContent className="px-4 pb-3 space-y-1.5">
+                              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                <span className="font-medium text-foreground truncate">{cons.clientName || "—"}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                <Clock className="h-3 w-3 shrink-0" />
+                                <span>{formatTime(cons.createdAt)}</span>
+                              </div>
+                              {cons.dueDate && col.key === "in_progress" && (
+                                <div className={`flex items-center gap-1.5 text-xs ${isOverdue ? "text-red-600 font-medium" : "text-muted-foreground"}`}>
+                                  {isOverdue && <AlertCircle className="h-3 w-3 shrink-0" />}
+                                  <span>Срок: {formatDate(cons.dueDate)}</span>
+                                </div>
+                              )}
+                              {cons.assignedLawyerName && (
+                                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                  <User className="h-3 w-3 shrink-0" />
+                                  <span>{cons.assignedLawyerName}</span>
+                                </div>
+                              )}
+                            </CardContent>
+                          </Card>
+                        </Link>
+                      );
+                    })
                   )}
                 </div>
               );
