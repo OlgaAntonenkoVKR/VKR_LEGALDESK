@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ArrowLeft, Send, User, Paperclip, FileText, Download, X, UserCheck } from "lucide-react";
+import { ArrowLeft, Send, User, Paperclip, FileText, Download, X, UserCheck, Briefcase } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { useListEmployees } from "@workspace/api-client-react";
@@ -74,6 +74,8 @@ export default function ManagerConsultationDetail() {
   const [assignLawyerId, setAssignLawyerId] = useState("");
   const [assignDueDate, setAssignDueDate] = useState("");
   const [showAssignPanel, setShowAssignPanel] = useState(false);
+  const [takeToWorkDueDate, setTakeToWorkDueDate] = useState("");
+  const [showTakePanel, setShowTakePanel] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -169,6 +171,24 @@ export default function ManagerConsultationDetail() {
     e.target.value = "";
   };
 
+  const takeToWorkMutation = useMutation({
+    mutationFn: () =>
+      fetch(`/api/consultations/${id}/take-to-work`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ dueDate: takeToWorkDueDate || undefined }),
+      }).then(r => r.json()),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["consultation", id] });
+      queryClient.invalidateQueries({ queryKey: ["consultation-messages", id] });
+      queryClient.invalidateQueries({ queryKey: ["manager-consultations-kanban"] });
+      toast({ title: "Консультация взята в работу" });
+      setShowTakePanel(false);
+    },
+    onError: () => toast({ title: "Ошибка", variant: "destructive" }),
+  });
+
   const canReply = consultation && consultation.status !== "closed" && consultation.status !== "archived";
   const isSending = sendMsgMutation.isPending || uploading;
 
@@ -223,6 +243,50 @@ export default function ManagerConsultationDetail() {
             </div>
           </CardContent>
         </Card>
+
+        {/* Take to work panel — for open/resumed consultations */}
+        {(consultation.status === "open" || consultation.status === "resumed") && (
+          <Card className="border-amber-200 bg-amber-50">
+            <CardContent className="px-4 py-3">
+              {!showTakePanel ? (
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Briefcase className="h-4 w-4 text-amber-600" />
+                    <span className="text-sm text-amber-800 font-medium">Взять консультацию в работу самостоятельно</span>
+                  </div>
+                  <Button size="sm" variant="outline" className="border-amber-300 text-amber-700 hover:bg-amber-100"
+                    onClick={() => setShowTakePanel(true)}>
+                    Взять в работу
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  <p className="text-sm font-medium text-amber-800">Взять в работу</p>
+                  <div className="flex items-end gap-2 flex-wrap">
+                    <div className="flex-1 min-w-[160px]">
+                      <label className="text-xs text-amber-700 font-medium mb-1 block">Срок ответа</label>
+                      <Input
+                        type="date"
+                        value={takeToWorkDueDate}
+                        onChange={e => setTakeToWorkDueDate(e.target.value)}
+                        className="h-8 text-sm bg-white"
+                      />
+                    </div>
+                    <div className="flex gap-2">
+                      <Button size="sm" variant="outline" className="border-amber-300"
+                        onClick={() => setShowTakePanel(false)}>Отмена</Button>
+                      <Button size="sm" className="bg-amber-600 hover:bg-amber-700"
+                        disabled={takeToWorkMutation.isPending}
+                        onClick={() => takeToWorkMutation.mutate()}>
+                        {takeToWorkMutation.isPending ? "..." : "Подтвердить"}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         {/* Assign panel */}
         {consultation.status !== "closed" && consultation.status !== "archived" && (

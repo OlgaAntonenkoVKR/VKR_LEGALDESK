@@ -1,245 +1,262 @@
 import { useState } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { useListEvents, getListEventsQueryKey, useCreateEvent, useListClients, useListEmployees } from "@workspace/api-client-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useListClients, useListEmployees } from "@workspace/api-client-react";
+import { useAuth } from "@/contexts/AuthContext";
+import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
-import { Plus } from "lucide-react";
+import { Plus, CalendarDays } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
-import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
+import { Badge } from "@/components/ui/badge";
 
-const formSchema = z.object({
-  title: z.string().min(2, "Название обязательно"),
-  description: z.string().optional(),
-  startTime: z.string(), // datetime-local input returns a string
-  endTime: z.string(),
-  clientId: z.string().optional(),
-  lawyerId: z.string().optional(),
-});
+interface CalendarEvent {
+  id: string;
+  title: string;
+  description?: string | null;
+  startAt: string;
+  endAt: string;
+  clientId?: string | null;
+  assignedToId?: string | null;
+  clientName?: string | null;
+  assignedToName?: string | null;
+  createdById?: string | null;
+}
+
+function useEvents(lawyerFilter: string) {
+  const params = new URLSearchParams();
+  if (lawyerFilter && lawyerFilter !== "all") params.set("assignedTo", lawyerFilter);
+  return useQuery<CalendarEvent[]>({
+    queryKey: ["calendar-events-manager", lawyerFilter],
+    queryFn: () =>
+      fetch(`/api/events${params.toString() ? "?" + params.toString() : ""}`, { credentials: "include" })
+        .then(r => r.json())
+        .then(d => Array.isArray(d) ? d : []),
+    refetchInterval: 30000,
+  });
+}
+
+function groupByDate(events: CalendarEvent[]) {
+  const map = new Map<string, CalendarEvent[]>();
+  for (const ev of events) {
+    if (!ev.startAt || isNaN(new Date(ev.startAt).getTime())) continue;
+    const key = new Date(ev.startAt).toISOString().substring(0, 10);
+    if (!map.has(key)) map.set(key, []);
+    map.get(key)!.push(ev);
+  }
+  return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+}
 
 export default function ManagerCalendar() {
-  const { data: events, isLoading } = useListEvents();
+  const { user } = useAuth();
   const { data: clients } = useListClients();
   const { data: employees } = useListEmployees();
-  
-  const createEvent = useCreateEvent();
-  const queryClient = useQueryClient();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
+
+  const [lawyerFilter, setLawyerFilter] = useState("all");
   const [open, setOpen] = useState(false);
 
-  const form = useForm<z.infer<typeof formSchema>>({
-    resolver: zodResolver(formSchema),
-    defaultValues: {
-      title: "",
-      description: "",
-      startTime: "",
-      endTime: "",
+  const [formTitle, setFormTitle] = useState("");
+  const [formDesc, setFormDesc] = useState("");
+  const [formStart, setFormStart] = useState("");
+  const [formEnd, setFormEnd] = useState("");
+  const [formClientId, setFormClientId] = useState("none");
+  const [formAssignedTo, setFormAssignedTo] = useState("me");
+
+  const { data: rawEvents, isLoading } = useEvents(lawyerFilter);
+  const events = Array.isArray(rawEvents) ? rawEvents : [];
+
+  const createMutation = useMutation({
+    mutationFn: (body: object) =>
+      fetch("/api/events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(body),
+      }).then(r => r.json()),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["calendar-events-manager"] });
+      toast({ title: "Событие добавлено" });
+      setOpen(false);
+      setFormTitle(""); setFormDesc(""); setFormStart(""); setFormEnd("");
+      setFormClientId("none"); setFormAssignedTo("me");
     },
+    onError: () => toast({ title: "Ошибка", variant: "destructive" }),
   });
 
-  const onSubmit = (values: z.infer<typeof formSchema>) => {
-    createEvent.mutate(
-      { data: {
-        ...values,
-        startTime: new Date(values.startTime).toISOString(),
-        endTime: new Date(values.endTime).toISOString()
-      } as any },
-      {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: getListEventsQueryKey() });
-          toast({ title: "Событие добавлено" });
-          setOpen(false);
-          form.reset();
-        },
-        onError: () => {
-          toast({ title: "Ошибка", variant: "destructive" });
-        },
-      }
-    );
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formTitle || !formStart || !formEnd) {
+      toast({ title: "Заполните обязательные поля", variant: "destructive" });
+      return;
+    }
+    const assignedToId = formAssignedTo === "me"
+      ? user?.id
+      : formAssignedTo === "none" ? undefined : formAssignedTo;
+
+    createMutation.mutate({
+      title: formTitle,
+      description: formDesc || undefined,
+      startAt: new Date(formStart).toISOString(),
+      endAt: new Date(formEnd).toISOString(),
+      clientId: formClientId === "none" ? undefined : formClientId,
+      assignedToId,
+    });
   };
+
+  const grouped = groupByDate(events);
 
   return (
     <AppLayout>
       <div className="flex flex-col gap-6">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between flex-wrap gap-3">
           <h1 className="text-3xl font-bold tracking-tight">Календарь</h1>
-          <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-              <Button data-testid="btn-add-event">
-                <Plus className="mr-2 h-4 w-4" /> Создать событие
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Новое событие</DialogTitle>
-              </DialogHeader>
-              <Form {...form}>
-                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-                  <FormField
-                    control={form.control}
-                    name="title"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Название</FormLabel>
-                        <FormControl>
-                          <Input {...field} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="description"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Описание</FormLabel>
-                        <FormControl>
-                          <Textarea {...field} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <div className="grid grid-cols-2 gap-4">
-                    <FormField
-                      control={form.control}
-                      name="startTime"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Начало</FormLabel>
-                          <FormControl>
-                            <Input type="datetime-local" {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="endTime"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Конец</FormLabel>
-                          <FormControl>
-                            <Input type="datetime-local" {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
+          <div className="flex items-center gap-3">
+            <Select value={lawyerFilter} onValueChange={setLawyerFilter}>
+              <SelectTrigger className="h-9 w-48 text-sm">
+                <SelectValue placeholder="Все юристы" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Все участники</SelectItem>
+                <SelectItem value={user?.id ?? "me"}>Только мои</SelectItem>
+                {employees?.filter(e => e.userId).map(e => (
+                  <SelectItem key={e.userId!} value={e.userId!}>{e.fullName}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Dialog open={open} onOpenChange={setOpen}>
+              <DialogTrigger asChild>
+                <Button>
+                  <Plus className="mr-2 h-4 w-4" /> Создать событие
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                  <DialogTitle>Новое событие</DialogTitle>
+                </DialogHeader>
+                <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+                  <div className="space-y-1.5">
+                    <label className="text-sm font-medium">Название *</label>
+                    <Input value={formTitle} onChange={e => setFormTitle(e.target.value)} placeholder="Название события" required />
                   </div>
-                  
-                  <FormField
-                    control={form.control}
-                    name="clientId"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Клиент</FormLabel>
-                        <Select onValueChange={field.onChange} defaultValue={field.value}>
-                          <FormControl>
-                            <SelectTrigger>
-                              <SelectValue placeholder="Без клиента" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value="none">Без клиента</SelectItem>
-                            {clients?.items?.map((c) => (
-                              <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="lawyerId"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Участник (Юрист)</FormLabel>
-                        <Select onValueChange={field.onChange} defaultValue={field.value}>
-                          <FormControl>
-                            <SelectTrigger>
-                              <SelectValue placeholder="Без участника" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value="none">Без участника</SelectItem>
-                            {employees?.map((emp) => (
-                              <SelectItem key={emp.id} value={emp.id}>{emp.fullName}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <Button type="submit" className="w-full" disabled={createEvent.isPending}>
-                    {createEvent.isPending ? "Сохранение..." : "Сохранить"}
+                  <div className="space-y-1.5">
+                    <label className="text-sm font-medium">Описание</label>
+                    <Textarea value={formDesc} onChange={e => setFormDesc(e.target.value)} rows={2} />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <label className="text-sm font-medium">Начало *</label>
+                      <Input type="datetime-local" value={formStart} onChange={e => setFormStart(e.target.value)} required />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-sm font-medium">Конец *</label>
+                      <Input type="datetime-local" value={formEnd} onChange={e => setFormEnd(e.target.value)} required />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-sm font-medium">Клиент</label>
+                    <Select value={formClientId} onValueChange={setFormClientId}>
+                      <SelectTrigger><SelectValue placeholder="Без клиента" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Без клиента</SelectItem>
+                        {clients?.items?.map((c: any) => (
+                          <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-sm font-medium">Назначить</label>
+                    <Select value={formAssignedTo} onValueChange={setFormAssignedTo}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="me">Себе (руководитель)</SelectItem>
+                        <SelectItem value="none">Не назначать</SelectItem>
+                        {employees?.filter(e => e.userId).map(e => (
+                          <SelectItem key={e.userId!} value={e.userId!}>{e.fullName}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Button type="submit" className="w-full" disabled={createMutation.isPending}>
+                    {createMutation.isPending ? "Сохранение..." : "Сохранить"}
                   </Button>
                 </form>
-              </Form>
-            </DialogContent>
-          </Dialog>
+              </DialogContent>
+            </Dialog>
+          </div>
         </div>
 
-        <div className="grid gap-4">
-          {isLoading ? (
-            Array(3).fill(0).map((_, i) => (
-              <Card key={i}>
-                <CardContent className="p-4 flex gap-4">
-                  <Skeleton className="h-12 w-12 rounded-full" />
-                  <div className="flex-1 space-y-2">
-                    <Skeleton className="h-4 w-1/4" />
-                    <Skeleton className="h-4 w-1/2" />
-                  </div>
-                </CardContent>
-              </Card>
-            ))
-          ) : events?.length === 0 ? (
-            <div className="py-12 text-center text-muted-foreground bg-muted/20 rounded-lg">
-              Событий не запланировано
-            </div>
-          ) : (
-            events?.filter(event => event.startTime && !isNaN(new Date(event.startTime).getTime())).map((event) => (
-              <Card key={event.id}>
-                <CardContent className="p-4 flex flex-col md:flex-row md:items-center gap-4 justify-between">
-                  <div className="flex flex-col">
-                    <span className="font-bold text-lg text-primary">{format(new Date(event.startTime), "HH:mm")}</span>
-                    <span className="text-xs text-muted-foreground">{format(new Date(event.startTime), "dd MMM, EEE", { locale: ru })}</span>
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="font-medium text-lg leading-none mb-1">{event.title}</h3>
-                    {event.description && <p className="text-sm text-muted-foreground">{event.description}</p>}
-                    <div className="flex gap-4 mt-2 text-xs text-muted-foreground">
-                      {event.clientName && <span>Клиент: {event.clientName}</span>}
-                      {event.lawyerName && <span>Юрист: {event.lawyerName}</span>}
-                    </div>
-                  </div>
-                  {event.endTime && !isNaN(new Date(event.endTime).getTime()) && (
-                    <div className="text-sm border rounded px-3 py-1 bg-muted/30">
-                      До {format(new Date(event.endTime), "HH:mm")}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            ))
-          )}
-        </div>
+        {isLoading ? (
+          <div className="space-y-4">
+            {[0, 1, 2].map(i => (
+              <Card key={i}><CardContent className="p-4"><Skeleton className="h-14 w-full" /></CardContent></Card>
+            ))}
+          </div>
+        ) : grouped.length === 0 ? (
+          <div className="py-16 text-center text-muted-foreground bg-muted/20 rounded-lg flex flex-col items-center gap-3">
+            <CalendarDays className="h-8 w-8 opacity-40" />
+            <p>Событий не запланировано</p>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-6">
+            {grouped.map(([date, dayEvents]) => (
+              <div key={date}>
+                <p className="text-sm font-semibold text-muted-foreground mb-2 capitalize">
+                  {format(new Date(date + "T12:00:00"), "EEEE, d MMMM yyyy", { locale: ru })}
+                </p>
+                <div className="flex flex-col gap-2">
+                  {dayEvents
+                    .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime())
+                    .map(event => (
+                      <Card key={event.id} className="border-l-4 border-l-primary">
+                        <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
+                          <div className="flex items-start gap-4">
+                            <div className="text-center shrink-0 min-w-[52px]">
+                              <p className="font-bold text-lg text-primary leading-none">
+                                {format(new Date(event.startAt), "HH:mm")}
+                              </p>
+                              {event.endAt && !isNaN(new Date(event.endAt).getTime()) && (
+                                <p className="text-xs text-muted-foreground">
+                                  {format(new Date(event.endAt), "HH:mm")}
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex-1">
+                              <p className="font-medium leading-snug">{event.title}</p>
+                              {event.description && (
+                                <p className="text-sm text-muted-foreground mt-0.5">{event.description}</p>
+                              )}
+                              <div className="flex flex-wrap gap-2 mt-1.5">
+                                {event.clientName && (
+                                  <Badge variant="outline" className="text-xs font-normal">
+                                    {event.clientName}
+                                  </Badge>
+                                )}
+                                {event.assignedToName && (
+                                  <Badge variant="secondary" className="text-xs font-normal">
+                                    {event.assignedToName}
+                                  </Badge>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </AppLayout>
   );

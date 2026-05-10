@@ -114,7 +114,7 @@ router.get("/lawyer-stats", async (req, res) => {
   const startStr = start.toISOString().substring(0, 10);
   const endStr = end.toISOString().substring(0, 10);
   avgFilteredClosed = avgFilteredClosed.filter(c => {
-    const d = c.updatedAt.toString().substring(0, 10);
+    const d = new Date(c.updatedAt).toISOString().substring(0, 10);
     return d >= startStr && d <= endStr;
   });
 
@@ -269,7 +269,7 @@ router.get("/manager-stats", async (req, res) => {
   const overdueList = inProgressList.filter(c => c.dueDate && new Date(c.dueDate) < now);
 
   const closedInPeriod = closedList.filter(c => {
-    const d = c.updatedAt.toString().substring(0, 10);
+    const d = new Date(c.updatedAt).toISOString().substring(0, 10);
     return d >= startStr && d <= endStr;
   });
   let avgResponseHours = 0;
@@ -288,7 +288,7 @@ router.get("/manager-stats", async (req, res) => {
   const perLawyerAvg = lawyers.map(l => {
     const lCons = allCons.filter(c => c.assignedLawyerId === l.id);
     const lClosed = lCons.filter(c => c.status === "closed" && (() => {
-      const d = c.updatedAt.toString().substring(0, 10);
+      const d = new Date(c.updatedAt).toISOString().substring(0, 10);
       return d >= startStr && d <= endStr;
     })());
     let lAvg = 0;

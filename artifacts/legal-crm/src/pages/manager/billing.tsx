@@ -6,8 +6,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { CreditCard, Clock, TrendingUp, Filter } from "lucide-react";
+import { CreditCard, Clock, TrendingUp, Filter, Download } from "lucide-react";
 
 interface BillingEntry {
   id: string;
@@ -42,10 +43,24 @@ function monthLabel(m: string) {
   return d.toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
 }
 
+function generatePast18Months() {
+  const months: string[] = [];
+  const now = new Date();
+  for (let i = 0; i < 18; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    months.push(d.toISOString().substring(0, 7));
+  }
+  return months;
+}
+
 export default function ManagerBillingPage() {
   const [filterLawyerId, setFilterLawyerId] = useState("all");
   const [filterClientId, setFilterClientId] = useState("all");
+  const [periodMode, setPeriodMode] = useState<"all" | "month" | "custom">("all");
   const [filterMonth, setFilterMonth] = useState("all");
+  const [customStart, setCustomStart] = useState("");
+  const [customEnd, setCustomEnd] = useState("");
+  const [downloading, setDownloading] = useState(false);
 
   const { data: employees } = useListEmployees();
   const { data: clientsData } = useListClients();
@@ -53,42 +68,90 @@ export default function ManagerBillingPage() {
   const params = new URLSearchParams();
   if (filterLawyerId !== "all") params.set("lawyerId", filterLawyerId);
   if (filterClientId !== "all") params.set("clientId", filterClientId);
-  if (filterMonth !== "all") params.set("month", filterMonth);
+  if (periodMode === "month" && filterMonth !== "all") params.set("month", filterMonth);
 
   const { data: rawEntries, isLoading } = useQuery<BillingEntry[]>({
-    queryKey: ["manager-billing-entries", filterLawyerId, filterClientId, filterMonth],
+    queryKey: ["manager-billing-entries", filterLawyerId, filterClientId, periodMode, filterMonth, customStart, customEnd],
     queryFn: () =>
       fetch(`/api/billing/entries?${params}`, { credentials: "include" }).then(r => r.json()),
   });
   const entries = Array.isArray(rawEntries) ? rawEntries : [];
 
-  const totalHours = entries.reduce((s, e) => s + Number(e.hours), 0);
-  const totalAmount = entries.reduce((s, e) => s + Number(e.amount), 0);
+  // Client-side filtering for custom date range
+  const filteredEntries = periodMode === "custom" && (customStart || customEnd)
+    ? entries.filter(e => {
+        if (customStart && e.date < customStart) return false;
+        if (customEnd && e.date > customEnd) return false;
+        return true;
+      })
+    : entries;
+
+  const totalHours = filteredEntries.reduce((s, e) => s + Number(e.hours), 0);
+  const totalAmount = filteredEntries.reduce((s, e) => s + Number(e.amount), 0);
   const currentMonth = new Date().toISOString().substring(0, 7);
-  const currentEntries = entries.filter(e => e.month === currentMonth);
+  const currentEntries = filteredEntries.filter(e => e.month === currentMonth);
   const currentHours = currentEntries.reduce((s, e) => s + Number(e.hours), 0);
   const currentAmount = currentEntries.reduce((s, e) => s + Number(e.amount), 0);
 
   const byMonth = new Map<string, BillingEntry[]>();
-  for (const e of [...entries].sort((a, b) => b.date.localeCompare(a.date))) {
+  for (const e of [...filteredEntries].sort((a, b) => b.date.localeCompare(a.date))) {
     if (!byMonth.has(e.month)) byMonth.set(e.month, []);
     byMonth.get(e.month)!.push(e);
   }
   const months = [...byMonth.entries()].sort((a, b) => b[0].localeCompare(a[0]));
 
-  const availableMonths = [...new Set(entries.map(e => e.month))].sort((a, b) => b.localeCompare(a));
+  const past18Months = generatePast18Months();
 
   const clearFilters = () => {
     setFilterLawyerId("all");
     setFilterClientId("all");
+    setPeriodMode("all");
     setFilterMonth("all");
+    setCustomStart("");
+    setCustomEnd("");
   };
-  const hasFilters = filterLawyerId !== "all" || filterClientId !== "all" || filterMonth !== "all";
+  const hasFilters = filterLawyerId !== "all" || filterClientId !== "all" || periodMode !== "all";
+
+  const handleDownload = async () => {
+    setDownloading(true);
+    try {
+      const dlParams = new URLSearchParams();
+      if (filterClientId !== "all") dlParams.set("clientId", filterClientId);
+      if (periodMode === "custom") {
+        if (customStart) dlParams.set("startDate", customStart);
+        if (customEnd) dlParams.set("endDate", customEnd);
+      } else if (periodMode === "month" && filterMonth !== "all") {
+        dlParams.set("startDate", filterMonth + "-01");
+        const [y, m] = filterMonth.split("-").map(Number);
+        const lastDay = new Date(y, m, 0).getDate();
+        dlParams.set("endDate", filterMonth + "-" + String(lastDay).padStart(2, "0"));
+      }
+      const res = await fetch(`/api/billing/download?${dlParams}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Ошибка скачивания");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "billing.docx";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      alert("Ошибка при скачивании документа");
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   return (
     <AppLayout>
       <div className="flex flex-col gap-6">
-        <h1 className="text-3xl font-bold tracking-tight">Биллинг</h1>
+        <div className="flex items-center justify-between flex-wrap gap-3">
+          <h1 className="text-3xl font-bold tracking-tight">Биллинг</h1>
+          <Button variant="outline" onClick={handleDownload} disabled={downloading || filteredEntries.length === 0}>
+            <Download className="mr-2 h-4 w-4" />
+            {downloading ? "Генерация..." : "Скачать биллинг (.docx)"}
+          </Button>
+        </div>
 
         <Card>
           <CardHeader className="pb-2 pt-4 px-4">
@@ -122,18 +185,50 @@ export default function ManagerBillingPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="flex flex-col gap-1.5 min-w-[140px]">
-                <label className="text-xs font-medium text-muted-foreground">Период</label>
-                <Select value={filterMonth} onValueChange={setFilterMonth}>
+              <div className="flex flex-col gap-1.5 min-w-[160px]">
+                <label className="text-xs font-medium text-muted-foreground">Тип периода</label>
+                <Select value={periodMode} onValueChange={v => setPeriodMode(v as any)}>
                   <SelectTrigger className="h-8 text-sm">
-                    <SelectValue placeholder="Все периоды" />
+                    <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">Все периоды</SelectItem>
-                    {availableMonths.map(m => <SelectItem key={m} value={m}>{monthLabel(m)}</SelectItem>)}
+                    <SelectItem value="month">По месяцу</SelectItem>
+                    <SelectItem value="custom">Произвольный</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
+
+              {periodMode === "month" && (
+                <div className="flex flex-col gap-1.5 min-w-[180px]">
+                  <label className="text-xs font-medium text-muted-foreground">Месяц</label>
+                  <Select value={filterMonth} onValueChange={setFilterMonth}>
+                    <SelectTrigger className="h-8 text-sm">
+                      <SelectValue placeholder="Выберите месяц" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Все месяцы</SelectItem>
+                      {past18Months.map(m => (
+                        <SelectItem key={m} value={m}>{monthLabel(m)}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {periodMode === "custom" && (
+                <>
+                  <div className="flex flex-col gap-1.5 min-w-[140px]">
+                    <label className="text-xs font-medium text-muted-foreground">С даты</label>
+                    <Input type="date" value={customStart} onChange={e => setCustomStart(e.target.value)} className="h-8 text-sm" />
+                  </div>
+                  <div className="flex flex-col gap-1.5 min-w-[140px]">
+                    <label className="text-xs font-medium text-muted-foreground">По дату</label>
+                    <Input type="date" value={customEnd} onChange={e => setCustomEnd(e.target.value)} className="h-8 text-sm" />
+                  </div>
+                </>
+              )}
+
               {hasFilters && (
                 <Button variant="outline" size="sm" className="h-8 mt-auto" onClick={clearFilters}>
                   Сбросить
@@ -187,7 +282,7 @@ export default function ManagerBillingPage() {
           <div className="space-y-4">
             {[0, 1, 2].map(i => <Skeleton key={i} className="h-32 w-full" />)}
           </div>
-        ) : entries.length === 0 ? (
+        ) : filteredEntries.length === 0 ? (
           <div className="text-center py-16 text-muted-foreground">Записей не найдено</div>
         ) : (
           <div className="flex flex-col gap-4">
