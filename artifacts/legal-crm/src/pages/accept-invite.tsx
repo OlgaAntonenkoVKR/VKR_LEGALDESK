@@ -6,15 +6,21 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
+import { Checkbox } from "@/components/ui/checkbox";
 
 export default function AcceptInvitePage() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const [form, setForm] = useState({ email: "", code: "", password: "", confirm: "" });
   const [loading, setLoading] = useState(false);
+  const [consentGiven, setConsentGiven] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!consentGiven) {
+      toast({ title: "Необходимо согласие", description: "Дайте согласие на обработку персональных данных", variant: "destructive" });
+      return;
+    }
     if (form.password !== form.confirm) {
       toast({ title: "Ошибка", description: "Пароли не совпадают", variant: "destructive" });
       return;
@@ -41,7 +47,7 @@ export default function AcceptInvitePage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-background p-4">
       <Card className="w-full max-w-md">
         <CardHeader className="text-center">
           <div className="text-2xl font-bold text-primary tracking-tight mb-1">LegalDesk</div>
@@ -94,7 +100,29 @@ export default function AcceptInvitePage() {
                 required
               />
             </div>
-            <Button type="submit" className="w-full" disabled={loading}>
+
+            <div className="flex items-start gap-3 pt-1">
+              <Checkbox
+                id="consent"
+                checked={consentGiven}
+                onCheckedChange={(checked) => setConsentGiven(checked === true)}
+                className="mt-0.5 shrink-0"
+              />
+              <label htmlFor="consent" className="text-sm text-muted-foreground leading-snug cursor-pointer select-none">
+                Даю согласие на обработку персональных данных в соответствии с{" "}
+                <a
+                  href="/privacy-policy.pdf"
+                  download="Политика_в_отношении_персональных_данных.pdf"
+                  className="text-primary underline underline-offset-2 hover:opacity-80 transition-opacity"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  Политикой
+                </a>{" "}
+                в отношении персональных данных
+              </label>
+            </div>
+
+            <Button type="submit" className="w-full" disabled={loading || !consentGiven}>
               {loading ? "Активация..." : "Установить пароль"}
             </Button>
           </form>
@@ -105,6 +133,18 @@ export default function AcceptInvitePage() {
           </div>
         </CardContent>
       </Card>
+
+      <p className="mt-6 text-xs text-muted-foreground text-center max-w-md">
+        Персональные данные обрабатываются в соответствии с{" "}
+        <a
+          href="/privacy-policy.pdf"
+          download="Политика_в_отношении_персональных_данных.pdf"
+          className="underline underline-offset-2 hover:text-foreground transition-colors"
+        >
+          Политикой
+        </a>{" "}
+        в отношении персональных данных.
+      </p>
     </div>
   );
 }

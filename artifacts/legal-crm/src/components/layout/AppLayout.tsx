@@ -143,6 +143,17 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             {children}
           </div>
         </main>
+        <footer className="border-t px-4 md:px-8 py-3 text-center text-xs text-muted-foreground bg-card shrink-0">
+          Персональные данные обрабатываются в соответствии с{" "}
+          <a
+            href="/privacy-policy.pdf"
+            download="Политика_в_отношении_персональных_данных.pdf"
+            className="underline underline-offset-2 hover:text-foreground transition-colors"
+          >
+            Политикой
+          </a>{" "}
+          в отношении персональных данных.
+        </footer>
       </div>
     </div>
   );
