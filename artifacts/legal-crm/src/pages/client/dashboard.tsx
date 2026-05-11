@@ -400,30 +400,61 @@ export default function ClientDashboard() {
               ) : contract ? (
                 <>
                   <div>
-                    <p className="text-xs text-muted-foreground mb-0.5">Номер / название</p>
-                    <p className="text-sm font-semibold leading-tight">{contract.title}</p>
+                    <p className="text-xs text-muted-foreground mb-0.5">Номер договора</p>
+                    <p className="text-sm font-semibold leading-tight">
+                      {(contract as any).contractNumber || contract.title}
+                    </p>
                   </div>
-                  <div className="flex items-center gap-1.5 text-sm">
-                    <Banknote className="h-3.5 w-3.5 text-muted-foreground" />
-                    <span className="font-medium">{formatRub(contract.hourlyRate)}</span>
-                    <span className="text-muted-foreground">/ час</span>
-                  </div>
-                  {contract.subscriptionHours && (
-                    <div className="flex items-center gap-1.5 text-sm">
-                      <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-                      <span className="text-muted-foreground">Абонемент:</span>
-                      <span className="font-medium">{contract.subscriptionHours} ч/мес</span>
+
+                  {(() => {
+                    const legalAreas: string[] = (contract as any).legalAreas ?? [];
+                    return legalAreas.length > 0 ? (
+                      <div className="flex flex-wrap gap-1">
+                        {legalAreas.map((a: string) => (
+                          <Badge key={a} variant="secondary" className="text-xs font-normal">{a}</Badge>
+                        ))}
+                      </div>
+                    ) : null;
+                  })()}
+
+                  <div className="border-t pt-2 space-y-2">
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">Ставка</span>
+                      <span className="font-medium">{formatRub(contract.hourlyRate)} / час</span>
                     </div>
-                  )}
-                  <div className="flex items-center gap-1.5 text-sm">
-                    <CalendarDays className="h-3.5 w-3.5 text-muted-foreground" />
-                    <span className="text-muted-foreground">До:</span>
-                    <span className="font-medium">
-                      {contract.endDate
-                        ? format(new Date(contract.endDate), "d MMM yyyy", { locale: ru })
-                        : "Бессрочно"}
-                    </span>
+                    {contract.subscriptionHours && (
+                      <div className="flex justify-between text-sm">
+                        <span className="text-muted-foreground">Абонемент</span>
+                        <span className="font-medium">{contract.subscriptionHours} ч/мес</span>
+                      </div>
+                    )}
+                    {(contract as any).subscriptionAmount && (
+                      <div className="flex justify-between text-sm">
+                        <span className="text-muted-foreground">Сумма/мес</span>
+                        <span className="font-medium">{formatRub((contract as any).subscriptionAmount)}</span>
+                      </div>
+                    )}
                   </div>
+
+                  <div className="border-t pt-2 space-y-2">
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">Начало</span>
+                      <span className="font-medium">
+                        {contract.startDate
+                          ? format(new Date(contract.startDate), "d MMM yyyy", { locale: ru })
+                          : "—"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">Окончание</span>
+                      <span className="font-medium">
+                        {contract.endDate
+                          ? format(new Date(contract.endDate), "d MMM yyyy", { locale: ru })
+                          : "Бессрочно"}
+                      </span>
+                    </div>
+                  </div>
+
                   {contract.isActive && (
                     <Badge variant="outline" className="text-xs text-green-700 border-green-300 bg-green-50 dark:bg-green-950/30 dark:border-green-900 dark:text-green-400 w-fit">
                       Активен
