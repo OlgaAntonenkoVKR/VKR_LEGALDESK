@@ -61,6 +61,7 @@ export default function ManagerBillingPage() {
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const [downloading, setDownloading] = useState(false);
+  const [downloadingAct, setDownloadingAct] = useState(false);
 
   const { data: employees } = useListEmployees();
   const { data: clientsData } = useListClients();
@@ -112,21 +113,25 @@ export default function ManagerBillingPage() {
   };
   const hasFilters = filterLawyerId !== "all" || filterClientId !== "all" || periodMode !== "all";
 
+  function buildDateParams() {
+    const p = new URLSearchParams();
+    if (filterClientId !== "all") p.set("clientId", filterClientId);
+    if (periodMode === "custom") {
+      if (customStart) p.set("startDate", customStart);
+      if (customEnd) p.set("endDate", customEnd);
+    } else if (periodMode === "month" && filterMonth !== "all") {
+      p.set("startDate", filterMonth + "-01");
+      const [y, m] = filterMonth.split("-").map(Number);
+      const lastDay = new Date(y, m, 0).getDate();
+      p.set("endDate", filterMonth + "-" + String(lastDay).padStart(2, "0"));
+    }
+    return p;
+  }
+
   const handleDownload = async () => {
     setDownloading(true);
     try {
-      const dlParams = new URLSearchParams();
-      if (filterClientId !== "all") dlParams.set("clientId", filterClientId);
-      if (periodMode === "custom") {
-        if (customStart) dlParams.set("startDate", customStart);
-        if (customEnd) dlParams.set("endDate", customEnd);
-      } else if (periodMode === "month" && filterMonth !== "all") {
-        dlParams.set("startDate", filterMonth + "-01");
-        const [y, m] = filterMonth.split("-").map(Number);
-        const lastDay = new Date(y, m, 0).getDate();
-        dlParams.set("endDate", filterMonth + "-" + String(lastDay).padStart(2, "0"));
-      }
-      const res = await fetch(`/api/billing/download?${dlParams}`, { credentials: "include" });
+      const res = await fetch(`/api/billing/download?${buildDateParams()}`, { credentials: "include" });
       if (!res.ok) throw new Error("Ошибка скачивания");
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
@@ -142,15 +147,45 @@ export default function ManagerBillingPage() {
     }
   };
 
+  const handleDownloadAct = async () => {
+    setDownloadingAct(true);
+    try {
+      const res = await fetch(`/api/billing/download-act?${buildDateParams()}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Ошибка скачивания");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "act.docx";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      alert("Ошибка при скачивании акта");
+    } finally {
+      setDownloadingAct(false);
+    }
+  };
+
   return (
     <AppLayout>
       <div className="flex flex-col gap-6">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <h1 className="text-3xl font-bold tracking-tight">Биллинг</h1>
-          <Button variant="outline" onClick={handleDownload} disabled={downloading || filteredEntries.length === 0}>
-            <Download className="mr-2 h-4 w-4" />
-            {downloading ? "Генерация..." : "Скачать биллинг (.docx)"}
-          </Button>
+          <div className="flex gap-2 flex-wrap">
+            <Button variant="outline" onClick={handleDownload} disabled={downloading || filteredEntries.length === 0}>
+              <Download className="mr-2 h-4 w-4" />
+              {downloading ? "Генерация..." : "Скачать биллинг (.docx)"}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={handleDownloadAct}
+              disabled={downloadingAct || filteredEntries.length === 0 || filterClientId === "all"}
+              title={filterClientId === "all" ? "Выберите конкретного клиента для формирования акта" : undefined}
+            >
+              <Download className="mr-2 h-4 w-4" />
+              {downloadingAct ? "Генерация..." : "Скачать акт (.docx)"}
+            </Button>
+          </div>
         </div>
 
         <Card>

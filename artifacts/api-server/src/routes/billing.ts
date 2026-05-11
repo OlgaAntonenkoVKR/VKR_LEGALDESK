@@ -4,6 +4,7 @@ import { billingEntriesTable, billingPeriodsTable, clientsTable, usersTable, con
 import { eq, and, sum, count, gte, lte, inArray } from "drizzle-orm";
 import { requireAuth } from "../middlewares/authMiddleware";
 import { generateBillingDocx } from "../services/billingDocx";
+import { generateActDocx } from "../services/actDocx";
 
 const router = Router();
 
@@ -185,6 +186,63 @@ router.get("/download", async (req, res) => {
   const safeClientName = clientName.replace(/[^\wА-Яа-яёЁ\s-]/g, "").trim().replace(/\s+/g, "_");
   const periodStr = startDate && endDate ? `_${startDate}_${endDate}` : `_${billingDate}`;
   const filename = `billing_${safeClientName}${periodStr}.docx`;
+
+  res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+  res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`);
+  return res.send(buffer);
+});
+
+router.get("/download-act", async (req, res) => {
+  const { clientId, startDate, endDate } = req.query as Record<string, string>;
+
+  const conditions: any[] = [];
+  if (clientId) conditions.push(eq(billingEntriesTable.clientId, clientId));
+  if (startDate) conditions.push(gte(billingEntriesTable.date, startDate));
+  if (endDate) conditions.push(lte(billingEntriesTable.date, endDate));
+
+  let resolvedClientId = clientId;
+  if (!resolvedClientId) {
+    const user = await db.query.usersTable.findFirst({ where: (t, { eq }) => eq(t.id, req.session.userId!) });
+    if (user?.role === "client") {
+      const client = await db.query.clientsTable.findFirst({ where: (t, { eq }) => eq(t.userId, req.session.userId!) });
+      if (client) {
+        resolvedClientId = client.id;
+        conditions.push(eq(billingEntriesTable.clientId, resolvedClientId));
+      }
+    }
+  }
+
+  const entries = await db.select({ amount: billingEntriesTable.amount })
+    .from(billingEntriesTable)
+    .where(conditions.length ? and(...conditions) : undefined);
+
+  const totalAmount = entries.reduce((s, e) => s + Number(e.amount), 0);
+
+  const client = resolvedClientId
+    ? await db.select({ name: clientsTable.companyName }).from(clientsTable).where(eq(clientsTable.id, resolvedClientId)).limit(1)
+    : null;
+  const clientName = client?.[0]?.name || "Клиент";
+
+  const contract = resolvedClientId
+    ? await db.select({ contractNumber: contractsTable.contractNumber, startDate: contractsTable.startDate })
+        .from(contractsTable)
+        .where(and(eq(contractsTable.clientId, resolvedClientId), eq(contractsTable.isActive, true)))
+        .limit(1)
+    : null;
+
+  const actDate = new Date().toISOString().substring(0, 10);
+
+  const buffer = await generateActDocx({
+    contractNumber: contract?.[0]?.contractNumber || null,
+    contractDate: contract?.[0]?.startDate ? String(contract[0].startDate) : null,
+    clientName,
+    actDate,
+    totalAmount,
+  });
+
+  const safeClientName = clientName.replace(/[^\wА-Яа-яёЁ\s-]/g, "").trim().replace(/\s+/g, "_");
+  const periodStr = startDate && endDate ? `_${startDate}_${endDate}` : `_${actDate}`;
+  const filename = `act_${safeClientName}${periodStr}.docx`;
 
   res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
   res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`);
