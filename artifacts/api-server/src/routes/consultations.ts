@@ -444,9 +444,14 @@ router.post("/:consultationId/billing", async (req, res) => {
   let amount: number;
 
   if (contract?.subscriptionHours && contract?.subscriptionAmount) {
+    // Subscription = fixed monthly flat fee covering up to subscriptionHours hours.
+    // The flat fee is charged ONCE on the first billing entry of the month.
+    // Subsequent entries within the subscription window cost 0.
+    // Hours exceeding the subscription window are charged at hourlyRate.
     const thisMonth = currentMonth();
     const [monthUsed] = await db.select({
       usedHours: sql<string>`COALESCE(SUM(${billingEntriesTable.hours}::numeric), 0)`,
+      usedAmount: sql<string>`COALESCE(SUM(${billingEntriesTable.amount}::numeric), 0)`,
     }).from(billingEntriesTable)
       .where(and(
         eq(billingEntriesTable.clientId, consultation.clientId),
@@ -457,16 +462,21 @@ router.post("/:consultationId/billing", async (req, res) => {
     const subHours = Number(contract.subscriptionHours);
     const subAmount = Number(contract.subscriptionAmount);
     const hourlyRate = Number(contract.hourlyRate);
-    const subRatePerHour = subHours > 0 ? subAmount / subHours : 0;
+    const isFirstEntryThisMonth = usedHours === 0;
 
     if (usedHours >= subHours) {
+      // All subscription hours already used — charge everything at hourly rate
       amount = totalHours * hourlyRate;
     } else if (usedHours + totalHours <= subHours) {
-      amount = totalHours * subRatePerHour;
+      // Entirely within subscription window
+      // Flat fee already charged on first entry → subsequent entries = 0
+      amount = isFirstEntryThisMonth ? subAmount : 0;
     } else {
-      const withinSub = subHours - usedHours;
-      const aboveSub = totalHours - withinSub;
-      amount = withinSub * subRatePerHour + aboveSub * hourlyRate;
+      // Straddles the subscription boundary
+      const overageHours = (usedHours + totalHours) - subHours;
+      const overageCost = overageHours * hourlyRate;
+      // Flat fee on first entry, then only overage; if not first — only overage
+      amount = isFirstEntryThisMonth ? subAmount + overageCost : overageCost;
     }
   } else {
     const rate = Number(contract?.hourlyRate ?? 0);

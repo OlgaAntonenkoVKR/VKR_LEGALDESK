@@ -421,7 +421,7 @@ export default function LawyerDashboard() {
             <CardContent className="px-5 pb-4 flex flex-col gap-2">
               {mainLoading ? (
                 Array(3).fill(0).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)
-              ) : !main?.inProgressConsultations.length ? (
+              ) : !main?.inProgressConsultations?.length ? (
                 <p className="text-sm text-muted-foreground py-4 text-center">Нет консультаций в работе</p>
               ) : (
                 main.inProgressConsultations.map(c => (
@@ -578,7 +578,7 @@ export default function LawyerDashboard() {
             <CardContent className="px-5 pb-4 flex flex-col gap-3">
               {mainLoading ? (
                 Array(3).fill(0).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)
-              ) : !main?.topClients.length ? (
+              ) : !main?.topClients?.length ? (
                 <p className="text-sm text-muted-foreground py-2 text-center">Нет данных</p>
               ) : (
                 main.topClients.map((c, i) => (
