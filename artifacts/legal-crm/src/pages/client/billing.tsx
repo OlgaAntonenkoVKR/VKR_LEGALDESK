@@ -68,14 +68,14 @@ function generatePast18Months() {
 }
 
 export default function ClientBilling() {
-  const [periodMode, setPeriodMode] = useState<"all" | "month" | "custom">("all");
+  const [periodMode, setPeriodMode] = useState<"all" | "current" | "month" | "custom">("all");
   const [filterMonth, setFilterMonth] = useState("all");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd]   = useState("");
   const [downloading, setDownloading] = useState(false);
   const [downloadingAct, setDownloadingAct] = useState(false);
 
-  const { data: currentBilling, isLoading: currentLoading } = useGetCurrentBilling({});
+  const { data: currentBilling } = useGetCurrentBilling({});
   const { data: rawEntries, isLoading: entriesLoading } = useListBillingEntries({});
   const { data: rawHistory, isLoading: historyLoading } = useQuery<HistoryPeriod[]>({
     queryKey: ["client-billing-history"],
@@ -86,6 +86,10 @@ export default function ClientBilling() {
   });
 
   const clientId = currentBilling?.clientId ?? undefined;
+
+  const today = new Date().toISOString().substring(0, 10);
+  const currentMonth = today.substring(0, 7);
+  const currentMonthStart = currentMonth + "-01";
 
   const allEntries: BillingEntry[] = useMemo(() => {
     const arr = (rawEntries as any)?.items ?? rawEntries;
@@ -99,6 +103,9 @@ export default function ClientBilling() {
   }, [rawHistory]);
 
   const filteredEntries = useMemo(() => {
+    if (periodMode === "current") {
+      return allEntries.filter(e => e.date >= currentMonthStart && e.date <= today);
+    }
     if (periodMode === "month" && filterMonth !== "all") {
       return allEntries.filter(e => e.month === filterMonth);
     }
@@ -110,11 +117,11 @@ export default function ClientBilling() {
       });
     }
     return allEntries;
-  }, [allEntries, periodMode, filterMonth, customStart, customEnd]);
+  }, [allEntries, periodMode, filterMonth, customStart, customEnd, currentMonthStart, today]);
 
-  const currentMonth = new Date().toISOString().substring(0, 7);
   const totalHours  = filteredEntries.reduce((s, e) => s + e.hours, 0);
   const totalAmount = filteredEntries.reduce((s, e) => s + e.amount, 0);
+  const totalWithVat = Math.round(totalAmount * 1.22);
 
   const byMonth = useMemo(() => {
     const map = new Map<string, BillingEntry[]>();
@@ -139,7 +146,10 @@ export default function ClientBilling() {
   function buildDateParams() {
     const p = new URLSearchParams();
     if (clientId) p.set("clientId", clientId);
-    if (periodMode === "custom") {
+    if (periodMode === "current") {
+      p.set("startDate", currentMonthStart);
+      p.set("endDate", today);
+    } else if (periodMode === "custom") {
       if (customStart) p.set("startDate", customStart);
       if (customEnd)   p.set("endDate", customEnd);
     } else if (periodMode === "month" && filterMonth !== "all") {
@@ -230,6 +240,7 @@ export default function ClientBilling() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">Все периоды</SelectItem>
+                    <SelectItem value="current">Текущий месяц</SelectItem>
                     <SelectItem value="month">По месяцу</SelectItem>
                     <SelectItem value="custom">Произвольный</SelectItem>
                   </SelectContent>
@@ -307,15 +318,12 @@ export default function ClientBilling() {
             <CardHeader className="pb-2 pt-4 px-4">
               <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
                 <TrendingUp className="h-4 w-4" />
-                Текущий месяц
+                Итого с НДС
               </CardTitle>
             </CardHeader>
             <CardContent className="px-4 pb-4">
-              {currentLoading ? <Skeleton className="h-7 w-28" /> : (
-                <div>
-                  <p className="text-2xl font-bold">{formatMoney(Number(currentBilling?.amount ?? 0))}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">{formatHours(Number(currentBilling?.hoursSpent ?? 0))}</p>
-                </div>
+              {entriesLoading ? <Skeleton className="h-7 w-28" /> : (
+                <p className="text-2xl font-bold">{formatMoney(totalWithVat)}</p>
               )}
             </CardContent>
           </Card>
