@@ -4,7 +4,7 @@ import {
   consultationsTable, consultationMessagesTable, topicsTable,
   clientsTable, usersTable, documentsTable, tasksTable, billingEntriesTable, contractsTable,
 } from "@workspace/db";
-import { eq, and, ilike, count, sql } from "drizzle-orm";
+import { eq, and, ilike, count, sql, gte, lte } from "drizzle-orm";
 import { requireAuth } from "../middlewares/authMiddleware";
 import { sendConsultationTakenEmail, sendLawyerMessageEmail } from "../lib/email";
 
@@ -37,7 +37,7 @@ router.get("/", async (req, res) => {
   const page = Number(req.query.page) || 1;
   const limit = Number(req.query.limit) || 50;
   const offset = (page - 1) * limit;
-  const { clientId, legalArea, topicId, assignedTo, status, search } = req.query as Record<string, string>;
+  const { clientId, legalArea, topicId, assignedTo, status, search, dateFrom, dateTo } = req.query as Record<string, string>;
 
   const conditions = [];
   if (clientId) conditions.push(eq(consultationsTable.clientId, clientId));
@@ -46,6 +46,8 @@ router.get("/", async (req, res) => {
   if (assignedTo) conditions.push(eq(consultationsTable.assignedLawyerId, assignedTo));
   if (status) conditions.push(eq(consultationsTable.status, status as any));
   if (search) conditions.push(ilike(consultationsTable.title, `%${search}%`));
+  if (dateFrom) conditions.push(gte(consultationsTable.createdAt, new Date(dateFrom)));
+  if (dateTo) { const d = new Date(dateTo); d.setHours(23,59,59,999); conditions.push(lte(consultationsTable.createdAt, d)); }
 
   const where = conditions.length ? and(...conditions) : undefined;
 

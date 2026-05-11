@@ -30,7 +30,6 @@ const managerNav: NavItem[] = [
   { title: "Задачи", href: "/manager/tasks", icon: FileText },
   { title: "Биллинг", href: "/manager/billing", icon: CreditCard },
   { title: "Календарь", href: "/manager/calendar", icon: Calendar },
-  { title: "Аналитика", href: "/manager/analytics", icon: BarChart },
   { title: "Рассылка", href: "/manager/broadcast", icon: Megaphone },
 ];
 

@@ -6,8 +6,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Link, useSearch } from "wouter";
-import { Clock, User, AlertCircle, Bell } from "lucide-react";
+import { Clock, User, AlertCircle, Bell, ChevronDown } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 type ConsultationStatus = "open" | "in_progress" | "closed" | "resumed" | "archived" | "cancelled";
 
@@ -15,6 +17,7 @@ interface Consultation {
   id: string;
   title: string;
   clientName: string;
+  clientId: string;
   status: ConsultationStatus;
   assignedLawyerName: string | null;
   assignedLawyerId: string | null;
@@ -22,25 +25,12 @@ interface Consultation {
   dueDate: string | null;
 }
 
+interface Client { id: string; companyName: string; }
+
 const statusConfig: Record<string, { label: string; colLabel: string; color: string; badgeClass: string }> = {
-  new: {
-    label: "Новая",
-    colLabel: "Новые",
-    color: "bg-blue-50 border-blue-200",
-    badgeClass: "bg-blue-100 text-blue-800 border-blue-200",
-  },
-  in_progress: {
-    label: "В работе",
-    colLabel: "В работе",
-    color: "bg-amber-50 border-amber-200",
-    badgeClass: "bg-amber-100 text-amber-800 border-amber-200",
-  },
-  closed: {
-    label: "Завершено",
-    colLabel: "Завершённые",
-    color: "bg-green-50 border-green-200",
-    badgeClass: "bg-green-100 text-green-800 border-green-200",
-  },
+  new: { label: "Новая", colLabel: "Новые", color: "bg-blue-50 border-blue-200", badgeClass: "bg-blue-100 text-blue-800 border-blue-200" },
+  in_progress: { label: "В работе", colLabel: "В работе", color: "bg-amber-50 border-amber-200", badgeClass: "bg-amber-100 text-amber-800 border-amber-200" },
+  closed: { label: "Завершено", colLabel: "Завершённые", color: "bg-green-50 border-green-200", badgeClass: "bg-green-100 text-green-800 border-green-200" },
 };
 
 function getColKey(status: ConsultationStatus): "new" | "in_progress" | "closed" {
@@ -50,15 +40,20 @@ function getColKey(status: ConsultationStatus): "new" | "in_progress" | "closed"
 }
 
 function formatTime(dateStr: string) {
-  const d = new Date(dateStr);
-  return d.toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return new Date(dateStr).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
-
 function formatDate(dateStr: string) {
   return new Date(dateStr).toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
 }
 
 type FilterStatus = "all" | "open" | "in_progress" | "closed";
+type PeriodType = "all" | "current_month" | "custom";
+
+function getMonthStart() {
+  const d = new Date(); d.setDate(1); d.setHours(0,0,0,0);
+  return d.toISOString().substring(0,10);
+}
+function getTodayStr() { return new Date().toISOString().substring(0,10); }
 
 export default function LawyerConsultations() {
   const { user } = useAuth();
@@ -67,28 +62,37 @@ export default function LawyerConsultations() {
   const initialFilter = (params.get("filter") as FilterStatus) || "all";
 
   const [filter, setFilter] = useState<FilterStatus>(initialFilter);
-
-  // Update filter when URL changes (e.g. navigating from dashboard)
-  useEffect(() => {
-    setFilter(initialFilter);
-  }, [initialFilter]);
-
+  const [clientId, setClientId] = useState("all");
+  const [period, setPeriod] = useState<PeriodType>("all");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const now = new Date();
 
+  useEffect(() => { setFilter(initialFilter); }, [initialFilter]);
+
+  const { data: clientsData } = useQuery<{ items: Client[] }>({
+    queryKey: ["lawyer-clients-for-filter"],
+    queryFn: () => fetch("/api/clients?limit=100", { credentials: "include" }).then(r => r.json()),
+  });
+  const clients = clientsData?.items ?? [];
+
+  const resolvedDateFrom = period === "current_month" ? getMonthStart() : (period === "custom" ? dateFrom : "");
+  const resolvedDateTo = period === "current_month" ? getTodayStr() : (period === "custom" ? dateTo : "");
+
   const { data, isLoading } = useQuery<{ items: Consultation[] }>({
-    queryKey: ["consultations-kanban", filter],
+    queryKey: ["consultations-kanban", filter, clientId, period, dateFrom, dateTo],
     queryFn: () => {
-      const params = new URLSearchParams({ limit: "100" });
-      if (filter !== "all") {
-        params.set("status", filter);
-      }
-      return fetch(`/api/consultations?${params}`, { credentials: "include" }).then(r => r.json());
+      const p = new URLSearchParams({ limit: "100" });
+      if (filter !== "all") p.set("status", filter);
+      if (clientId !== "all") p.set("clientId", clientId);
+      if (resolvedDateFrom) p.set("dateFrom", resolvedDateFrom);
+      if (resolvedDateTo) p.set("dateTo", resolvedDateTo);
+      return fetch(`/api/consultations?${p}`, { credentials: "include" }).then(r => r.json());
     },
     refetchInterval: 30000,
   });
 
   const all = data?.items ?? [];
-
   const columns: { key: "new" | "in_progress" | "closed"; items: Consultation[] }[] = [
     { key: "new", items: all.filter(c => getColKey(c.status) === "new") },
     { key: "in_progress", items: all.filter(c => getColKey(c.status) === "in_progress") },
@@ -104,21 +108,52 @@ export default function LawyerConsultations() {
 
   return (
     <AppLayout>
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-4">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <h1 className="text-3xl font-bold tracking-tight">Консультации</h1>
+        </div>
+
+        {/* Filters row */}
+        <div className="flex flex-wrap gap-2 items-center">
+          {/* Status filter */}
           <div className="flex gap-1.5 flex-wrap">
             {filterButtons.map(fb => (
-              <Button
-                key={fb.value}
-                variant={filter === fb.value ? "default" : "outline"}
-                size="sm"
-                onClick={() => setFilter(fb.value)}
-              >
+              <Button key={fb.value} variant={filter === fb.value ? "default" : "outline"} size="sm" onClick={() => setFilter(fb.value)}>
                 {fb.label}
               </Button>
             ))}
           </div>
+
+          {/* Client filter */}
+          {clients.length > 0 && (
+            <Select value={clientId} onValueChange={setClientId}>
+              <SelectTrigger className="h-9 text-sm w-[180px]">
+                <SelectValue placeholder="Все клиенты" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Все клиенты</SelectItem>
+                {clients.map(c => <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
+
+          {/* Period filter */}
+          <div className="flex gap-1.5">
+            {([["all","Все период"], ["current_month","Текущий месяц"], ["custom","Задать период"]] as [PeriodType, string][]).map(([val, lbl]) => (
+              <Button key={val} variant={period === val ? "default" : "outline"} size="sm" onClick={() => setPeriod(val)}>
+                {lbl}
+              </Button>
+            ))}
+          </div>
+
+          {/* Custom date inputs */}
+          {period === "custom" && (
+            <div className="flex items-center gap-2">
+              <Input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} className="h-9 w-[140px] text-sm" placeholder="От" />
+              <span className="text-muted-foreground text-sm">—</span>
+              <Input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} className="h-9 w-[140px] text-sm" placeholder="До" />
+            </div>
+          )}
         </div>
 
         {isLoading ? (
@@ -138,15 +173,10 @@ export default function LawyerConsultations() {
                 <div key={col.key} className="flex flex-col gap-3">
                   <div className={`flex items-center justify-between px-3 py-2 rounded-lg border ${cfg.color}`}>
                     <span className="font-semibold text-sm">{cfg.colLabel}</span>
-                    <Badge variant="outline" className={`text-xs ${cfg.badgeClass}`}>
-                      {col.items.length}
-                    </Badge>
+                    <Badge variant="outline" className={`text-xs ${cfg.badgeClass}`}>{col.items.length}</Badge>
                   </div>
-
                   {col.items.length === 0 ? (
-                    <div className="text-center text-sm text-muted-foreground py-8 border-2 border-dashed rounded-xl">
-                      Нет консультаций
-                    </div>
+                    <div className="text-center text-sm text-muted-foreground py-8 border-2 border-dashed rounded-xl">Нет консультаций</div>
                   ) : (
                     col.items.map(cons => {
                       const isOverdue = col.key === "in_progress" && cons.dueDate && new Date(cons.dueDate) < now;
@@ -154,30 +184,14 @@ export default function LawyerConsultations() {
                       const isResumed = cons.status === "resumed";
                       return (
                         <Link key={cons.id} href={`/lawyer/consultations/${cons.id}`}>
-                          <Card className={`hover:shadow-md transition-shadow cursor-pointer border hover:border-primary/30 relative ${
-                            isResumed ? "border-orange-400 bg-orange-50/50 dark:bg-orange-950/20" : ""
-                          }`}>
-                            {isResumed && (
-                              <span className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-orange-500 ring-2 ring-white" title="Возобновлено клиентом" />
-                            )}
-                            {isOverdue && !isResumed && (
-                              <span className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white" title="Просрочено" />
-                            )}
-                            {assignedToMe && !isOverdue && !isResumed && (
-                              <span className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-blue-500 ring-2 ring-white" title="Назначено руководителем" />
-                            )}
+                          <Card className={`hover:shadow-md transition-shadow cursor-pointer border hover:border-primary/30 relative ${isResumed ? "border-orange-400 bg-orange-50/50 dark:bg-orange-950/20" : ""}`}>
+                            {isResumed && <span className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-orange-500 ring-2 ring-white" title="Возобновлено клиентом" />}
+                            {isOverdue && !isResumed && <span className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white" title="Просрочено" />}
+                            {assignedToMe && !isOverdue && !isResumed && <span className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-blue-500 ring-2 ring-white" title="Назначено руководителем" />}
                             <CardHeader className="pb-2 pt-3 px-4">
                               <div className="flex items-start gap-2 pr-4">
-                                <CardTitle className="text-sm font-medium leading-snug line-clamp-2">
-                                  {cons.title}
-                                </CardTitle>
-                                <span className={`shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
-                                  isResumed
-                                    ? "bg-orange-100 text-orange-700 border-orange-300"
-                                    : cons.status === "cancelled"
-                                    ? "bg-gray-100 text-gray-600 border-gray-300"
-                                    : cfg.badgeClass
-                                }`}>
+                                <CardTitle className="text-sm font-medium leading-snug line-clamp-2">{cons.title}</CardTitle>
+                                <span className={`shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded border ${isResumed ? "bg-orange-100 text-orange-700 border-orange-300" : cons.status === "cancelled" ? "bg-gray-100 text-gray-600 border-gray-300" : cfg.badgeClass}`}>
                                   {isResumed ? "Возобновлено" : cons.status === "cancelled" ? "Отменена" : cfg.label}
                                 </span>
                               </div>
