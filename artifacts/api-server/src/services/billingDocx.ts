@@ -26,6 +26,20 @@ function formatDate(d: string | null | undefined) {
   return new Date(d).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
+const MONTHS_GEN_BILLING = [
+  "января", "февраля", "марта", "апреля", "мая", "июня",
+  "июля", "августа", "сентября", "октября", "ноября", "декабря",
+];
+
+function formatDateLong(d: string | null | undefined): string {
+  if (!d) return "«___» _________ ______ г.";
+  const date = new Date(d);
+  const day = date.getUTCDate();
+  const month = MONTHS_GEN_BILLING[date.getUTCMonth()];
+  const year = date.getUTCFullYear();
+  return `«${String(day).padStart(2, "0")}» ${month} ${year} г.`;
+}
+
 function formatMoney(n: number) {
   return n.toLocaleString("ru-RU", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 }
@@ -151,10 +165,11 @@ export async function generateBillingDocx(opts: BillingDocOptions): Promise<Buff
         }),
         new Paragraph({ children: [] }),
         new Paragraph({
+          tabStops: [{ type: "right", position: 8500 }],
           children: [
             new TextRun({ text: `г. Москва`, size: 22 }),
-            new TextRun({ text: `\t\t\t«`, size: 22 }),
-            new TextRun({ text: `   » ${formatDate(billingDate).substring(3)}`, size: 22 }),
+            new TextRun({ text: `\t` }),
+            new TextRun({ text: formatDateLong(billingDate), size: 22 }),
           ],
         }),
         new Paragraph({ children: [] }),

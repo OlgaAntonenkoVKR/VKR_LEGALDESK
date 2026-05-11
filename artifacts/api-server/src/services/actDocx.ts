@@ -180,9 +180,10 @@ export async function generateActDocx(opts: ActDocOptions): Promise<Buffer> {
   const cd = formatDateShort(contractDate);
   const actDateLong = formatDateLong(actDate);
 
-  // VAT included in total: НДС = total * 22/122
-  const vatAmount = totalAmount * 22 / 122;
-  const total = amountToWords(totalAmount);
+  // totalAmount is pre-tax billing sum; act shows total WITH VAT to match billing docx
+  const vatAmount = Math.round(totalAmount * 0.22 * 100) / 100;
+  const actTotal = Math.round((totalAmount + vatAmount) * 100) / 100;
+  const total = amountToWords(actTotal);
   const vat = amountToWords(vatAmount);
 
   const doc = new Document({
