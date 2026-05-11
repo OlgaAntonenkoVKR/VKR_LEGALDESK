@@ -6,7 +6,7 @@ import { usersTable } from "./users";
 import { topicsTable } from "./topics";
 import { legalAreaEnum } from "./topics";
 
-export const consultationStatusEnum = pgEnum("consultation_status", ["open", "in_progress", "closed", "archived", "resumed"]);
+export const consultationStatusEnum = pgEnum("consultation_status", ["open", "in_progress", "closed", "archived", "resumed", "cancelled"]);
 
 export const consultationsTable = pgTable("consultations", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),

@@ -7,14 +7,22 @@ import {
   getListConsultationMessagesQueryKey,
   getGetConsultationQueryKey,
 } from "@workspace/api-client-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, useMutation } from "@tanstack/react-query";
 import { useParams, Link } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { ArrowLeft, Send, Paperclip, FileText, User, Scale } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import { ArrowLeft, Send, Paperclip, FileText, User, Scale, Download, XCircle, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
@@ -25,6 +33,7 @@ const STATUS_CONFIG: Record<string, { label: string; cls: string }> = {
   resumed:     { label: "Возобновлена", cls: "bg-orange-100 text-orange-800 border-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-900" },
   closed:      { label: "Завершена",    cls: "bg-green-50 text-green-800 border-green-200 dark:bg-green-950/30 dark:text-green-300 dark:border-green-900" },
   archived:    { label: "Архив",        cls: "text-muted-foreground" },
+  cancelled:   { label: "Отменена",     cls: "bg-gray-100 text-gray-600 border-gray-300 dark:bg-gray-900/40 dark:text-gray-400 dark:border-gray-700" },
 };
 
 const LEGAL_AREA_LABELS: Record<string, string> = {
@@ -35,12 +44,23 @@ const LEGAL_AREA_LABELS: Record<string, string> = {
   other: "Другое",
 };
 
+function formatFileSize(bytes?: number | null) {
+  if (!bytes) return "";
+  if (bytes < 1024) return `${bytes} Б`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} КБ`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
+}
+
 export default function ClientConsultationDetail() {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [text, setText] = useState("");
+  const [pendingFile, setPendingFile] = useState<{ file: File; url: string; name: string; size: number } | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: consultation, isLoading: consLoading } = useGetConsultation(id ?? "", {
     query: { enabled: !!id, queryKey: getGetConsultationQueryKey(id ?? "") },
@@ -52,18 +72,57 @@ export default function ClientConsultationDetail() {
 
   const addMessage = useAddConsultationMessage();
 
+  const cancelMutation = useMutation({
+    mutationFn: () =>
+      fetch(`/api/consultations/${id}/cancel`, { method: "POST", credentials: "include" }).then((r) => r.json()),
+    onSuccess: () => {
+      toast({ title: "Консультация отменена" });
+      setCancelOpen(false);
+      queryClient.invalidateQueries({ queryKey: getGetConsultationQueryKey(id ?? "") });
+      queryClient.invalidateQueries({ queryKey: getListConsultationMessagesQueryKey(id ?? "") });
+    },
+    onError: () => toast({ title: "Ошибка при отмене", variant: "destructive" }),
+  });
+
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/upload", { method: "POST", body: fd, credentials: "include" });
+      if (!res.ok) throw new Error("Upload failed");
+      const { fileUrl, fileName, fileSize } = await res.json();
+      setPendingFile({ file, url: fileUrl, name: fileName, size: fileSize });
+    } catch {
+      toast({ title: "Ошибка загрузки файла", variant: "destructive" });
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
   function handleSend() {
-    if (!text.trim() || !id) return;
+    if ((!text.trim() && !pendingFile) || !id) return;
     addMessage.mutate(
-      { consultationId: id, data: { content: text.trim() } },
+      {
+        consultationId: id,
+        data: {
+          content: text.trim() || (pendingFile ? pendingFile.name : ""),
+          ...(pendingFile ? { fileUrl: pendingFile.url, fileName: pendingFile.name, fileSize: pendingFile.size } : {}),
+        } as any,
+      },
       {
         onSuccess: () => {
           setText("");
+          setPendingFile(null);
           queryClient.invalidateQueries({ queryKey: getListConsultationMessagesQueryKey(id) });
+          queryClient.invalidateQueries({ queryKey: getGetConsultationQueryKey(id) });
         },
         onError: () => toast({ title: "Ошибка отправки", variant: "destructive" }),
       }
@@ -77,7 +136,10 @@ export default function ClientConsultationDetail() {
     }
   }
 
-  const isClosed = consultation && ["closed", "archived"].includes(consultation.status as string);
+  const statusStr = consultation?.status as string;
+  const isClosed = consultation && ["closed", "archived", "cancelled"].includes(statusStr);
+  const isCancelled = statusStr === "cancelled";
+  const canCancel = consultation && !["closed", "archived", "cancelled"].includes(statusStr);
 
   if (consLoading) {
     return (
@@ -98,7 +160,7 @@ export default function ClientConsultationDetail() {
     );
   }
 
-  const statusCfg = STATUS_CONFIG[consultation.status as string] ?? { label: consultation.status, cls: "" };
+  const statusCfg = STATUS_CONFIG[statusStr] ?? { label: statusStr, cls: "" };
 
   return (
     <AppLayout>
@@ -153,7 +215,9 @@ export default function ClientConsultationDetail() {
               ) : (
                 messages.map((msg) => {
                   const isClient = msg.authorRole === "client";
-                  const isSystem = msg.authorName === "Система";
+                  const isSystem = (msg as any).source === "system" || msg.authorName === "Система";
+                  const hasFile = !!(msg as any).fileUrl;
+
                   if (isSystem) {
                     return (
                       <div key={msg.id} className="flex justify-center">
@@ -163,6 +227,7 @@ export default function ClientConsultationDetail() {
                       </div>
                     );
                   }
+
                   return (
                     <div
                       key={msg.id}
@@ -177,15 +242,36 @@ export default function ClientConsultationDetail() {
                           {format(new Date(msg.createdAt), "d MMM, HH:mm", { locale: ru })}
                         </span>
                       </div>
-                      <div
-                        className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap break-words ${
-                          isClient
-                            ? "bg-primary text-primary-foreground rounded-tr-sm"
-                            : "bg-muted rounded-tl-sm"
-                        }`}
-                      >
-                        {msg.content}
-                      </div>
+
+                      {hasFile ? (
+                        <a
+                          href={(msg as any).fileUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-sm no-underline transition-colors hover:bg-muted/80 ${
+                            isClient ? "bg-primary/10 border-primary/20" : "bg-muted border-border"
+                          }`}
+                        >
+                          <FileText className="h-5 w-5 text-primary shrink-0" />
+                          <div className="min-w-0">
+                            <p className="font-medium truncate max-w-[200px]">{(msg as any).fileName || msg.content}</p>
+                            {(msg as any).fileSize && (
+                              <p className="text-xs text-muted-foreground">{formatFileSize((msg as any).fileSize)}</p>
+                            )}
+                          </div>
+                          <Download className="h-4 w-4 text-muted-foreground shrink-0 ml-1" />
+                        </a>
+                      ) : (
+                        <div
+                          className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                            isClient
+                              ? "bg-primary text-primary-foreground rounded-tr-sm"
+                              : "bg-muted rounded-tl-sm"
+                          }`}
+                        >
+                          {msg.content}
+                        </div>
+                      )}
                     </div>
                   );
                 })
@@ -193,17 +279,49 @@ export default function ClientConsultationDetail() {
               <div ref={messagesEndRef} />
             </div>
 
-            {/* Input */}
+            {/* Input / closed notice */}
             {isClosed ? (
               <div className="px-4 py-3 border-t bg-muted/10 text-center text-sm text-muted-foreground">
-                Консультация завершена. Если у вас есть новый вопрос —{" "}
-                <Link href="/client/consultations/new" className="text-primary underline underline-offset-2">
-                  создайте новый запрос
-                </Link>
+                {isCancelled
+                  ? "Консультация отменена."
+                  : <>Консультация завершена. Есть новый вопрос? {" "}
+                    <Link href="/client/consultations/new" className="text-primary underline underline-offset-2">
+                      Создайте запрос
+                    </Link></>
+                }
               </div>
             ) : (
-              <div className="p-3 border-t bg-muted/10">
+              <div className="p-3 border-t bg-muted/10 space-y-2">
+                {/* Pending file preview */}
+                {pendingFile && (
+                  <div className="flex items-center gap-2 rounded-lg bg-primary/10 border border-primary/20 px-3 py-2 text-sm">
+                    <FileText className="h-4 w-4 text-primary shrink-0" />
+                    <span className="flex-1 truncate font-medium">{pendingFile.name}</span>
+                    <span className="text-xs text-muted-foreground mr-1">{formatFileSize(pendingFile.size)}</span>
+                    <button onClick={() => setPendingFile(null)} className="text-muted-foreground hover:text-foreground">
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                )}
                 <div className="flex gap-2 items-end">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    className="hidden"
+                    onChange={handleFileSelect}
+                    accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.zip,.txt"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0 h-10 w-10"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={uploading}
+                    title="Прикрепить файл"
+                  >
+                    <Paperclip className={`h-4 w-4 ${uploading ? "animate-pulse text-primary" : ""}`} />
+                  </Button>
                   <Textarea
                     value={text}
                     onChange={(e) => setText(e.target.value)}
@@ -213,7 +331,7 @@ export default function ClientConsultationDetail() {
                   />
                   <Button
                     onClick={handleSend}
-                    disabled={!text.trim() || addMessage.isPending}
+                    disabled={(!text.trim() && !pendingFile) || addMessage.isPending || uploading}
                     size="icon"
                     className="h-10 w-10 shrink-0"
                   >
@@ -267,24 +385,17 @@ export default function ClientConsultationDetail() {
               </CardContent>
             </Card>
 
-            {/* Documents */}
-            <Card>
-              <CardHeader className="pb-3">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
-                    Документы
-                  </CardTitle>
-                  <Paperclip className="h-4 w-4 text-muted-foreground" />
-                </div>
-              </CardHeader>
-              <CardContent>
-                {(consultation.documentsCount ?? 0) === 0 ? (
-                  <p className="text-sm text-muted-foreground">Нет прикреплённых документов</p>
-                ) : (
-                  <p className="text-sm text-muted-foreground">{consultation.documentsCount} документ(а)</p>
-                )}
-              </CardContent>
-            </Card>
+            {/* Cancel button */}
+            {canCancel && (
+              <Button
+                variant="outline"
+                className="w-full gap-2 text-destructive border-destructive/30 hover:bg-destructive/10 hover:border-destructive/50"
+                onClick={() => setCancelOpen(true)}
+              >
+                <XCircle className="h-4 w-4" />
+                Отменить консультацию
+              </Button>
+            )}
 
             {/* New consultation CTA */}
             <Link href="/client/consultations/new">
@@ -296,6 +407,32 @@ export default function ClientConsultationDetail() {
           </div>
         </div>
       </div>
+
+      {/* Cancel confirmation dialog */}
+      <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Отменить консультацию?</DialogTitle>
+            <DialogDescription>
+              Консультация будет переведена в статус «Отменена» и не будет учитываться в биллинге.
+              Это действие нельзя отменить.
+            </DialogDescription>
+          </DialogHeader>
+          <p className="text-sm font-medium border rounded-lg p-3 bg-muted/30">{consultation?.title}</p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCancelOpen(false)}>
+              Не отменять
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => cancelMutation.mutate()}
+              disabled={cancelMutation.isPending}
+            >
+              {cancelMutation.isPending ? "Отмена..." : "Отменить консультацию"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </AppLayout>
   );
 }

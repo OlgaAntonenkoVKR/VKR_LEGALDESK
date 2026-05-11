@@ -344,6 +344,37 @@ router.post("/:consultationId/messages", async (req, res) => {
   return res.status(201).json({ ...msg, statusChanged: updates.status ?? null });
 });
 
+router.post("/:consultationId/cancel", async (req, res) => {
+  const { consultationId } = req.params;
+  const user = await db.query.usersTable.findFirst({ where: eq(usersTable.id, req.session.userId!) });
+  if (!user) return res.status(403).json({ error: "Forbidden" });
+
+  const [cons] = await db.select({
+    id: consultationsTable.id,
+    status: consultationsTable.status,
+    clientId: consultationsTable.clientId,
+    title: consultationsTable.title,
+  }).from(consultationsTable).where(eq(consultationsTable.id, consultationId));
+
+  if (!cons) return res.status(404).json({ error: "Not found" });
+  if (cons.status === "cancelled") return res.json({ ok: true });
+
+  await db.update(consultationsTable)
+    .set({ status: "cancelled", updatedAt: new Date() })
+    .where(eq(consultationsTable.id, consultationId));
+
+  await db.insert(consultationMessagesTable).values({
+    consultationId,
+    authorId: user.id,
+    authorName: "Система",
+    authorRole: user.role,
+    content: `Консультация отменена клиентом`,
+    source: "system" as any,
+  });
+
+  return res.json({ ok: true });
+});
+
 router.post("/:consultationId/billing", async (req, res) => {
   const { consultationId } = req.params;
   const { description, hours, minutes, notBillable } = req.body as {

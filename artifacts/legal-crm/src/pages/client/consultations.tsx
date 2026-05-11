@@ -1,8 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
-import {
-  useListConsultations,
-  LegalArea,
-} from "@workspace/api-client-react";
+import { useListConsultations } from "@workspace/api-client-react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -29,12 +26,13 @@ const LEGAL_AREA_LABELS: Record<string, string> = {
   other: "Другое",
 };
 
-const STATUS_CONFIG: Record<string, { label: string; variant: "default" | "secondary" | "outline" | "destructive"; cls: string }> = {
-  open:        { label: "Новая",         variant: "default",   cls: "bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-900" },
-  in_progress: { label: "В работе",      variant: "secondary", cls: "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900" },
-  resumed:     { label: "Возобновлена",  variant: "secondary", cls: "bg-orange-100 text-orange-800 border-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-900" },
-  closed:      { label: "Завершена",     variant: "outline",   cls: "bg-green-50 text-green-800 border-green-200 dark:bg-green-950/30 dark:text-green-300 dark:border-green-900" },
-  archived:    { label: "Архив",         variant: "outline",   cls: "text-muted-foreground" },
+const STATUS_CONFIG: Record<string, { label: string; cls: string }> = {
+  open:        { label: "Новая",        cls: "bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-900" },
+  in_progress: { label: "В работе",     cls: "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900" },
+  resumed:     { label: "Возобновлена", cls: "bg-orange-100 text-orange-800 border-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-900" },
+  closed:      { label: "Завершена",    cls: "bg-green-50 text-green-800 border-green-200 dark:bg-green-950/30 dark:text-green-300 dark:border-green-900" },
+  archived:    { label: "Архив",        cls: "text-muted-foreground" },
+  cancelled:   { label: "Отменена",     cls: "bg-gray-100 text-gray-600 border-gray-300 dark:bg-gray-900/40 dark:text-gray-400 dark:border-gray-700" },
 };
 
 function StatusBadge({ status }: { status: string }) {
@@ -52,9 +50,9 @@ export default function ClientConsultations() {
   const urlStatus = urlParams.get("status") ?? "";
 
   const [legalArea, setLegalArea] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string>(urlStatus);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo]   = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>(urlStatus);
   const [filtersOpen, setFiltersOpen] = useState(!!urlStatus);
 
   useEffect(() => {
@@ -80,7 +78,7 @@ export default function ClientConsultations() {
     return allItems.filter((c) => c.status === statusFilter);
   }, [allItems, statusFilter]);
 
-  const hasFilters = legalArea !== "all" || dateFrom || dateTo || (statusFilter && statusFilter !== "all");
+  const hasFilters = legalArea !== "all" || dateFrom || dateTo || (!!statusFilter && statusFilter !== "all");
 
   function clearFilters() {
     setLegalArea("all");
@@ -111,7 +109,7 @@ export default function ClientConsultations() {
               )}
             </Button>
             <Link href="/client/consultations/new">
-              <Button data-testid="btn-new-consultation" className="gap-1.5">
+              <Button className="gap-1.5">
                 <Plus className="h-4 w-4" />
                 Новый запрос
               </Button>
@@ -122,6 +120,25 @@ export default function ClientConsultations() {
         {/* Filter panel */}
         {filtersOpen && (
           <div className="rounded-xl border bg-muted/30 p-4 flex flex-wrap gap-4 items-end">
+            {/* Status filter */}
+            <div className="flex flex-col gap-1.5 min-w-[180px]">
+              <Label className="text-xs text-muted-foreground">Статус</Label>
+              <Select value={statusFilter || "all"} onValueChange={(v) => setStatusFilter(v === "all" ? "" : v)}>
+                <SelectTrigger className="h-9 bg-background">
+                  <SelectValue placeholder="Все статусы" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Все статусы</SelectItem>
+                  <SelectItem value="open">Новая</SelectItem>
+                  <SelectItem value="in_progress">В работе</SelectItem>
+                  <SelectItem value="resumed">Возобновлена</SelectItem>
+                  <SelectItem value="closed">Завершена</SelectItem>
+                  <SelectItem value="cancelled">Отменена</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Legal area filter */}
             <div className="flex flex-col gap-1.5 min-w-[200px]">
               <Label className="text-xs text-muted-foreground">Сфера законодательства</Label>
               <Select value={legalArea} onValueChange={setLegalArea}>
@@ -137,6 +154,7 @@ export default function ClientConsultations() {
               </Select>
             </div>
 
+            {/* Date range */}
             <div className="flex flex-col gap-1.5">
               <Label className="text-xs text-muted-foreground">Дата с</Label>
               <Input
@@ -146,7 +164,6 @@ export default function ClientConsultations() {
                 className="h-9 bg-background w-40"
               />
             </div>
-
             <div className="flex flex-col gap-1.5">
               <Label className="text-xs text-muted-foreground">Дата по</Label>
               <Input
@@ -203,44 +220,45 @@ export default function ClientConsultations() {
               )}
             </div>
           ) : (
-            items.map((cons) => (
-              <Link key={cons.id} href={`/client/consultations/${cons.id}`}>
-                <div
-                  className="flex items-center gap-4 rounded-xl border bg-card p-4 cursor-pointer hover:bg-muted/40 transition-colors group"
-                  data-testid={`card-consultation-${cons.id}`}
-                >
-                  <div className="h-9 w-9 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                    <MessageSquare className="h-4 w-4 text-primary" />
-                  </div>
-
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold truncate leading-tight">{cons.title}</p>
-                    <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground flex-wrap">
-                      <span>{LEGAL_AREA_LABELS[cons.legalArea] ?? cons.legalArea}</span>
-                      {cons.assignedLawyerName && (
-                        <>
-                          <span>·</span>
-                          <span>{cons.assignedLawyerName}</span>
-                        </>
-                      )}
-                      <span>·</span>
-                      <span>
-                        {format(new Date(cons.createdAt), "d MMM yyyy", { locale: ru })}
-                      </span>
-                      {cons.messagesCount != null && cons.messagesCount > 0 && (
-                        <>
-                          <span>·</span>
-                          <span>{cons.messagesCount} {cons.messagesCount === 1 ? "сообщение" : cons.messagesCount < 5 ? "сообщения" : "сообщений"}</span>
-                        </>
-                      )}
+            items.map((cons) => {
+              const st = cons.status as string;
+              const isCancelled = st === "cancelled";
+              return (
+                <Link key={cons.id} href={`/client/consultations/${cons.id}`}>
+                  <div
+                    className={`flex items-center gap-4 rounded-xl border bg-card p-4 cursor-pointer hover:bg-muted/40 transition-colors group ${isCancelled ? "opacity-70" : ""}`}
+                  >
+                    <div className={`h-9 w-9 rounded-lg flex items-center justify-center shrink-0 ${isCancelled ? "bg-gray-100" : "bg-primary/10"}`}>
+                      <MessageSquare className={`h-4 w-4 ${isCancelled ? "text-gray-400" : "text-primary"}`} />
                     </div>
-                  </div>
 
-                  <StatusBadge status={cons.status as string} />
-                  <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0 group-hover:translate-x-0.5 transition-transform" />
-                </div>
-              </Link>
-            ))
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold truncate leading-tight">{cons.title}</p>
+                      <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground flex-wrap">
+                        <span>{LEGAL_AREA_LABELS[cons.legalArea] ?? cons.legalArea}</span>
+                        {cons.assignedLawyerName && (
+                          <>
+                            <span>·</span>
+                            <span>{cons.assignedLawyerName}</span>
+                          </>
+                        )}
+                        <span>·</span>
+                        <span>{format(new Date(cons.createdAt), "d MMM yyyy", { locale: ru })}</span>
+                        {(cons as any).messagesCount != null && (
+                          <>
+                            <span>·</span>
+                            <span>{(cons as any).messagesCount} сообщ.</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <StatusBadge status={st} />
+                    <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
+                  </div>
+                </Link>
+              );
+            })
           )}
         </div>
       </div>

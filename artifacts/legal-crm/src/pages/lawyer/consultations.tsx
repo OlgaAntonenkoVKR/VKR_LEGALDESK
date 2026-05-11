@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Link, useSearch } from "wouter";
 import { Clock, User, AlertCircle, Bell } from "lucide-react";
 
-type ConsultationStatus = "open" | "in_progress" | "closed" | "resumed" | "archived";
+type ConsultationStatus = "open" | "in_progress" | "closed" | "resumed" | "archived" | "cancelled";
 
 interface Consultation {
   id: string;
@@ -165,8 +165,12 @@ export default function LawyerConsultations() {
                                 <CardTitle className="text-sm font-medium leading-snug line-clamp-2">
                                   {cons.title}
                                 </CardTitle>
-                                <span className={`shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded border ${cfg.badgeClass}`}>
-                                  {cons.status === "resumed" ? "Возобновлено" : cfg.label}
+                                <span className={`shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                                  cons.status === "cancelled"
+                                    ? "bg-gray-100 text-gray-600 border-gray-300"
+                                    : cfg.badgeClass
+                                }`}>
+                                  {cons.status === "resumed" ? "Возобновлено" : cons.status === "cancelled" ? "Отменена" : cfg.label}
                                 </span>
                               </div>
                             </CardHeader>
