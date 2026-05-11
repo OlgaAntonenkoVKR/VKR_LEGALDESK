@@ -33,7 +33,14 @@ router.post("/", async (req, res) => {
 });
 
 router.get("/active", async (req, res) => {
-  const { clientId } = req.params;
+  let { clientId } = req.params;
+  if (clientId === "me") {
+    const client = await db.query.clientsTable.findFirst({
+      where: (t, { eq }) => eq(t.userId, req.session.userId!),
+    });
+    if (!client) return res.status(404).json({ error: "No active contract" });
+    clientId = client.id;
+  }
   const [contract] = await db.select().from(contractsTable)
     .where(and(eq(contractsTable.clientId, clientId), eq(contractsTable.isActive, true)))
     .limit(1);

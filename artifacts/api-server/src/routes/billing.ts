@@ -14,10 +14,16 @@ function currentMonth() {
 }
 
 router.get("/current", async (req, res) => {
-  
-
-  const clientId = req.query.clientId as string | undefined;
+  let clientId = req.query.clientId as string | undefined;
   const month = currentMonth();
+
+  if (!clientId) {
+    const user = await db.query.usersTable.findFirst({ where: (t, { eq }) => eq(t.id, req.session.userId!) });
+    if (user?.role === "client") {
+      const client = await db.query.clientsTable.findFirst({ where: (t, { eq }) => eq(t.userId, req.session.userId!) });
+      if (client) clientId = client.id;
+    }
+  }
 
   if (clientId) {
     const [agg] = await db.select({
