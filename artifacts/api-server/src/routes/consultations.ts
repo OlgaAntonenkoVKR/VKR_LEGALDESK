@@ -85,9 +85,15 @@ router.get("/", async (req, res) => {
 router.post("/", async (req, res) => {
   const user = await db.query.usersTable.findFirst({ where: eq(usersTable.id, req.session.userId!) });
 
-  const { clientId, legalArea, topicId, title, assignedLawyerId, initialMessage } = req.body;
+  let { clientId, legalArea, topicId, title, assignedLawyerId, initialMessage } = req.body;
+
+  if (!clientId && user?.role === "client") {
+    const client = await db.query.clientsTable.findFirst({ where: (t, { eq }) => eq(t.userId, req.session.userId!) });
+    if (client) clientId = client.id;
+  }
+
   const [consultation] = await db.insert(consultationsTable).values({
-    clientId, legalArea, topicId, title, assignedLawyerId, status: "open",
+    clientId, legalArea, topicId: topicId || null, title, assignedLawyerId: assignedLawyerId || null, status: "open",
   }).returning();
 
   if (initialMessage && user) {

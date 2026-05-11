@@ -13,7 +13,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { ArrowLeft, Scale, Building2, Calculator, Users, Briefcase } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { LegalArea } from "@workspace/api-zod";
+import { LegalArea } from "@workspace/api-client-react";
 
 const formSchema = z.object({
   legalArea: z.enum(["civil", "corporate", "tax", "labor", "other"]),
@@ -57,7 +57,7 @@ export default function ClientNewConsultation() {
   };
 
   const onSubmit = (values: z.infer<typeof formSchema>) => {
-    createConsultation.mutate({ data: values }, {
+    createConsultation.mutate({ data: { ...values, clientId: "" } as any }, {
       onSuccess: (data) => {
         toast({ title: "Запрос успешно отправлен" });
         queryClient.invalidateQueries({ queryKey: getListConsultationsQueryKey() });
