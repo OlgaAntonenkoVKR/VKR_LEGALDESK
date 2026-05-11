@@ -86,7 +86,7 @@ interface DocItem {
   type: string;
 }
 
-function DocumentsTab({ clientId }: { clientId: string }) {
+function DocumentsTab({ clientId, consultationLinkBase }: { clientId: string; consultationLinkBase?: string }) {
   const { data: clientDocs = [], isLoading: clientLoading } = useQuery<DocItem[]>({
     queryKey: ["client-docs-incoming", clientId],
     queryFn: () => fetch(`/api/documents?clientId=${clientId}&type=incoming`, { credentials: "include" }).then(r => r.json()).then(d => Array.isArray(d) ? d : []),
@@ -108,26 +108,30 @@ function DocumentsTab({ clientId }: { clientId: string }) {
             <FileText className="h-5 w-5 text-muted-foreground shrink-0" />
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium truncate">{doc.title || doc.fileName}</p>
-              <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
-                {doc.uploadedByName && <span>{doc.uploadedByName}</span>}
-                {doc.uploadedByName && <span>·</span>}
+              <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5 flex-wrap">
+                {doc.uploadedByName && <><span>{doc.uploadedByName}</span><span>·</span></>}
                 <span>{new Date(doc.createdAt).toLocaleDateString("ru-RU", { day: "numeric", month: "short", year: "numeric" })}</span>
                 {doc.fileSize && <span>· {formatFileSize(doc.fileSize)}</span>}
               </div>
             </div>
-            {doc.fileUrl && (
-              <a
-                href={doc.fileUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="shrink-0"
-              >
-                <Button variant="outline" size="sm" className="gap-1.5 h-8">
-                  <Download className="h-3.5 w-3.5" />
-                  Скачать
-                </Button>
-              </a>
-            )}
+            <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+              {consultationLinkBase && doc.consultationId && (
+                <Link href={`${consultationLinkBase}/${doc.consultationId}`}>
+                  <Button variant="outline" size="sm" className="gap-1.5 h-8 text-xs">
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    К консультации
+                  </Button>
+                </Link>
+              )}
+              {doc.fileUrl && (
+                <a href={doc.fileUrl} target="_blank" rel="noopener noreferrer">
+                  <Button variant="outline" size="sm" className="gap-1.5 h-8">
+                    <Download className="h-3.5 w-3.5" />
+                    Скачать
+                  </Button>
+                </a>
+              )}
+            </div>
           </div>
         ))}
       </div>
@@ -838,7 +842,7 @@ export function ClientDetailPage({ readOnly = false, backHref, consultationLinkB
           </TabsContent>
 
           <TabsContent value="documents">
-            <DocumentsTab clientId={id || ""} />
+            <DocumentsTab clientId={id || ""} consultationLinkBase={consultationLinkBase} />
           </TabsContent>
 
           <TabsContent value="billing">

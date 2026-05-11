@@ -9,8 +9,15 @@ const router = Router();
 router.use(requireAuth);
 
 router.get("/", async (req, res) => {
+  let { clientId, consultationId, type, search } = req.query as Record<string, string>;
 
-  const { clientId, consultationId, type, search } = req.query as Record<string, string>;
+  if (!clientId) {
+    const user = await db.query.usersTable.findFirst({ where: (t, { eq }) => eq(t.id, req.session.userId!) });
+    if (user?.role === "client") {
+      const client = await db.query.clientsTable.findFirst({ where: (t, { eq }) => eq(t.userId, req.session.userId!) });
+      if (client) clientId = client.id;
+    }
+  }
 
   const conditions = [];
   if (clientId) conditions.push(eq(documentsTable.clientId, clientId));

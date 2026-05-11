@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { useGetCurrentBilling, useListBillingEntries, useGetBillingHistory } from "@workspace/api-client-react";
+import { useGetCurrentBilling, useListBillingEntries } from "@workspace/api-client-react";
+import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
@@ -75,7 +76,13 @@ export default function ClientBilling() {
 
   const { data: currentBilling, isLoading: currentLoading } = useGetCurrentBilling({});
   const { data: rawEntries, isLoading: entriesLoading } = useListBillingEntries({});
-  const { data: rawHistory, isLoading: historyLoading } = useGetBillingHistory({});
+  const { data: rawHistory, isLoading: historyLoading } = useQuery<HistoryPeriod[]>({
+    queryKey: ["client-billing-history"],
+    queryFn: () =>
+      fetch("/api/billing/history", { credentials: "include" })
+        .then(r => r.json())
+        .then(d => Array.isArray(d) ? d.map((p: any) => ({ ...p, hoursSpent: Number(p.hoursSpent), amount: Number(p.amount) })) : []),
+  });
 
   const clientId = currentBilling?.clientId ?? undefined;
 
