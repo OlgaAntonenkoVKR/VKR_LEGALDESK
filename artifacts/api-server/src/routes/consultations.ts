@@ -344,6 +344,37 @@ router.post("/:consultationId/messages", async (req, res) => {
   return res.status(201).json({ ...msg, statusChanged: updates.status ?? null });
 });
 
+router.post("/:consultationId/resume", async (req, res) => {
+  const { consultationId } = req.params;
+  const user = await db.query.usersTable.findFirst({ where: eq(usersTable.id, req.session.userId!) });
+  if (!user) return res.status(403).json({ error: "Forbidden" });
+  if (user.role !== "client") return res.status(403).json({ error: "Only clients can resume consultations" });
+
+  const [cons] = await db.select({
+    id: consultationsTable.id,
+    status: consultationsTable.status,
+    clientId: consultationsTable.clientId,
+  }).from(consultationsTable).where(eq(consultationsTable.id, consultationId));
+
+  if (!cons) return res.status(404).json({ error: "Not found" });
+  if (!["closed", "cancelled"].includes(cons.status)) return res.json({ ok: true });
+
+  await db.update(consultationsTable)
+    .set({ status: "resumed", updatedAt: new Date() })
+    .where(eq(consultationsTable.id, consultationId));
+
+  await db.insert(consultationMessagesTable).values({
+    consultationId,
+    authorId: user.id,
+    authorName: "Система",
+    authorRole: user.role,
+    content: "Клиент возобновил консультацию",
+    source: "system" as any,
+  });
+
+  return res.json({ ok: true });
+});
+
 router.post("/:consultationId/cancel", async (req, res) => {
   const { consultationId } = req.params;
   const user = await db.query.usersTable.findFirst({ where: eq(usersTable.id, req.session.userId!) });

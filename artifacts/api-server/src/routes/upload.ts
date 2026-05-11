@@ -7,12 +7,21 @@ import { requireAuth } from "../middlewares/authMiddleware";
 const router = Router();
 router.use(requireAuth);
 
+function decodeOriginalName(raw: string): string {
+  try {
+    return Buffer.from(raw, "latin1").toString("utf8");
+  } catch {
+    return raw;
+  }
+}
+
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => {
     cb(null, path.join(process.cwd(), "uploads"));
   },
   filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname);
+    const originalName = decodeOriginalName(file.originalname);
+    const ext = path.extname(originalName);
     const unique = crypto.randomUUID();
     cb(null, `${unique}${ext}`);
   },
@@ -29,7 +38,7 @@ router.post("/", upload.single("file"), (req, res) => {
   const fileUrl = `/api/uploads/${req.file.filename}`;
   return res.json({
     fileUrl,
-    fileName: req.file.originalname,
+    fileName: decodeOriginalName(req.file.originalname),
     fileSize: req.file.size,
   });
 });

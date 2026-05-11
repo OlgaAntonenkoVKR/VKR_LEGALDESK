@@ -151,13 +151,19 @@ export default function LawyerConsultations() {
                     col.items.map(cons => {
                       const isOverdue = col.key === "in_progress" && cons.dueDate && new Date(cons.dueDate) < now;
                       const assignedToMe = col.key === "new" && cons.assignedLawyerId === user?.id;
+                      const isResumed = cons.status === "resumed";
                       return (
                         <Link key={cons.id} href={`/lawyer/consultations/${cons.id}`}>
-                          <Card className="hover:shadow-md transition-shadow cursor-pointer border hover:border-primary/30 relative">
-                            {isOverdue && (
+                          <Card className={`hover:shadow-md transition-shadow cursor-pointer border hover:border-primary/30 relative ${
+                            isResumed ? "border-orange-400 bg-orange-50/50 dark:bg-orange-950/20" : ""
+                          }`}>
+                            {isResumed && (
+                              <span className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-orange-500 ring-2 ring-white" title="Возобновлено клиентом" />
+                            )}
+                            {isOverdue && !isResumed && (
                               <span className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white" title="Просрочено" />
                             )}
-                            {assignedToMe && !isOverdue && (
+                            {assignedToMe && !isOverdue && !isResumed && (
                               <span className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-blue-500 ring-2 ring-white" title="Назначено руководителем" />
                             )}
                             <CardHeader className="pb-2 pt-3 px-4">
@@ -166,11 +172,13 @@ export default function LawyerConsultations() {
                                   {cons.title}
                                 </CardTitle>
                                 <span className={`shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
-                                  cons.status === "cancelled"
+                                  isResumed
+                                    ? "bg-orange-100 text-orange-700 border-orange-300"
+                                    : cons.status === "cancelled"
                                     ? "bg-gray-100 text-gray-600 border-gray-300"
                                     : cfg.badgeClass
                                 }`}>
-                                  {cons.status === "resumed" ? "Возобновлено" : cons.status === "cancelled" ? "Отменена" : cfg.label}
+                                  {isResumed ? "Возобновлено" : cons.status === "cancelled" ? "Отменена" : cfg.label}
                                 </span>
                               </div>
                             </CardHeader>

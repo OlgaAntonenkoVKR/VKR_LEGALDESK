@@ -22,7 +22,7 @@ import {
   DialogFooter,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { ArrowLeft, Send, Paperclip, FileText, User, Scale, Download, XCircle, X } from "lucide-react";
+import { ArrowLeft, Send, Paperclip, FileText, User, Scale, Download, XCircle, X, RotateCcw } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
@@ -82,6 +82,17 @@ export default function ClientConsultationDetail() {
       queryClient.invalidateQueries({ queryKey: getListConsultationMessagesQueryKey(id ?? "") });
     },
     onError: () => toast({ title: "Ошибка при отмене", variant: "destructive" }),
+  });
+
+  const resumeMutation = useMutation({
+    mutationFn: () =>
+      fetch(`/api/consultations/${id}/resume`, { method: "POST", credentials: "include" }).then((r) => r.json()),
+    onSuccess: () => {
+      toast({ title: "Консультация возобновлена" });
+      queryClient.invalidateQueries({ queryKey: getGetConsultationQueryKey(id ?? "") });
+      queryClient.invalidateQueries({ queryKey: getListConsultationMessagesQueryKey(id ?? "") });
+    },
+    onError: () => toast({ title: "Ошибка при возобновлении", variant: "destructive" }),
   });
 
   useEffect(() => {
@@ -281,14 +292,22 @@ export default function ClientConsultationDetail() {
 
             {/* Input / closed notice */}
             {isClosed ? (
-              <div className="px-4 py-3 border-t bg-muted/10 text-center text-sm text-muted-foreground">
-                {isCancelled
-                  ? "Консультация отменена."
-                  : <>Консультация завершена. Есть новый вопрос? {" "}
-                    <Link href="/client/consultations/new" className="text-primary underline underline-offset-2">
-                      Создайте запрос
-                    </Link></>
-                }
+              <div className="px-4 py-4 border-t bg-muted/10 flex flex-col items-center gap-3 text-center">
+                <p className="text-sm text-muted-foreground">
+                  {isCancelled
+                    ? "Консультация отменена."
+                    : "Консультация завершена."}
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-2"
+                  disabled={resumeMutation.isPending}
+                  onClick={() => resumeMutation.mutate()}
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Возобновить консультацию
+                </Button>
               </div>
             ) : (
               <div className="p-3 border-t bg-muted/10 space-y-2">
