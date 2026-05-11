@@ -13,7 +13,7 @@ import {
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from "recharts";
-import { useListEvents } from "@workspace/api-client-react";
+import { useListEvents, useListClients } from "@workspace/api-client-react";
 import {
   format, startOfMonth, subMonths, addMonths,
   getDay, getDaysInMonth, isToday, isSameMonth,
@@ -165,12 +165,23 @@ function MiniCalendar({ events }: { events: any[] }) {
 
 export default function ManagerDashboard() {
   const [period, setPeriod] = useState<Period>("month");
+  const [selectedClients, setSelectedClients] = useState<string[]>([]);
   const { startDate, endDate } = periodDates(period);
+  const { data: clientsData } = useListClients();
+
+  const clientsKey = selectedClients.join(",");
+  const toggleClient = (id: string) =>
+    setSelectedClients(prev => prev.includes(id) ? prev.filter(c => c !== id) : [...prev, id]);
+
+  const queryUrl = useMemo(() => {
+    const p = new URLSearchParams({ startDate, endDate });
+    if (clientsKey) p.set("clientIds", clientsKey);
+    return `/api/analytics/manager-stats?${p}`;
+  }, [startDate, endDate, clientsKey]);
 
   const { data: stats, isLoading } = useQuery<ManagerStats>({
-    queryKey: ["manager-stats", startDate, endDate],
-    queryFn: () =>
-      fetch(`/api/analytics/manager-stats?startDate=${startDate}&endDate=${endDate}`, { credentials: "include" }).then(r => r.json()),
+    queryKey: ["manager-stats", startDate, endDate, clientsKey],
+    queryFn: () => fetch(queryUrl, { credentials: "include" }).then(r => r.json()),
     refetchInterval: 60000,
   });
 
@@ -236,6 +247,26 @@ export default function ManagerDashboard() {
                     </div>
                   )}
                 </div>
+                {(clientsData as any)?.items?.length > 1 && (
+                  <div className="flex flex-wrap gap-1 mt-2">
+                    {(clientsData as any).items.map((c: any) => (
+                      <button key={c.id} onClick={() => toggleClient(c.id)}
+                        className={`px-2 py-0 rounded-full text-[11px] border transition-colors leading-5 ${
+                          selectedClients.includes(c.id)
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background border-border text-muted-foreground hover:border-primary/40"
+                        }`}>
+                        {c.companyName}
+                      </button>
+                    ))}
+                    {selectedClients.length > 0 && (
+                      <button onClick={() => setSelectedClients([])}
+                        className="px-2 py-0 rounded-full text-[11px] text-primary border border-primary/30 hover:bg-primary/5 leading-5">
+                        Сбросить
+                      </button>
+                    )}
+                  </div>
+                )}
               </CardHeader>
               <CardContent className="px-4 pb-4">
                 {isLoading ? (

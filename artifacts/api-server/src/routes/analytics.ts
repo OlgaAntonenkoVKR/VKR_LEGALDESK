@@ -220,12 +220,26 @@ router.get("/lawyer-stats", async (req, res) => {
     isOverdue: !!(c.dueDate && new Date(c.dueDate) < now),
   }));
 
-  // Clients list (for filter chips)
+  // Clients list (for filter chips) — union of consultation clients + billing entry clients
   const myClientIds = [...new Set(allMyCons.map(c => c.clientId))];
-  const myClients = myClientIds.map(cid => {
+  const myClients: { id: string; name: string }[] = myClientIds.map(cid => {
     const cons = allMyCons.find(c => c.clientId === cid);
     return { id: cid, name: cons?.clientName || cid };
   });
+  // Add billing-only clients (e.g. lawyer has entries for a client they're not assigned to)
+  const billingClientRows = await db.select({
+    clientId: billingEntriesTable.clientId,
+    clientName: clientsTable.companyName,
+  })
+    .from(billingEntriesTable)
+    .leftJoin(clientsTable, eq(billingEntriesTable.clientId, clientsTable.id))
+    .where(eq(billingEntriesTable.lawyerId, lawyerId))
+    .groupBy(billingEntriesTable.clientId, clientsTable.companyName);
+  for (const bc of billingClientRows) {
+    if (!myClientIds.includes(bc.clientId)) {
+      myClients.push({ id: bc.clientId, name: bc.clientName || bc.clientId });
+    }
+  }
 
   return res.json({
     newCount,
@@ -243,7 +257,8 @@ router.get("/lawyer-stats", async (req, res) => {
 });
 
 router.get("/manager-stats", async (req, res) => {
-  const { startDate, endDate } = req.query as Record<string, string>;
+  const { startDate, endDate, clientIds } = req.query as Record<string, string>;
+  const clientIdList = clientIds ? clientIds.split(",").filter(Boolean) : [];
   const now = new Date();
   const start = startDate ? new Date(startDate) : new Date(now.getFullYear(), now.getMonth(), 1);
   const end = endDate ? new Date(endDate) : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
@@ -310,6 +325,12 @@ router.get("/manager-stats", async (req, res) => {
     };
   });
 
+  const billingConditions: any[] = [
+    gte(billingEntriesTable.date, startStr),
+    lte(billingEntriesTable.date, endStr),
+  ];
+  if (clientIdList.length) billingConditions.push(inArray(billingEntriesTable.clientId, clientIdList));
+
   const billingEntries = await db.select({
     clientId: billingEntriesTable.clientId,
     hours: billingEntriesTable.hours,
@@ -318,10 +339,7 @@ router.get("/manager-stats", async (req, res) => {
   })
     .from(billingEntriesTable)
     .leftJoin(clientsTable, eq(billingEntriesTable.clientId, clientsTable.id))
-    .where(and(
-      gte(billingEntriesTable.date, startStr),
-      lte(billingEntriesTable.date, endStr),
-    ));
+    .where(and(...billingConditions));
 
   const byClientMap = new Map<string, { clientName: string; hours: number; amount: number; consultationCount: number }>();
   for (const e of billingEntries) {
