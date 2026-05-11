@@ -176,8 +176,8 @@ export default function ManagerDashboard() {
 
   const { data: events } = useListEvents();
 
-  const totalRevenue = stats?.billingByClient.reduce((s, c) => s + c.amount, 0) ?? 0;
-  const totalHoursAll = stats?.billingByClient.reduce((s, c) => s + c.hours, 0) ?? 0;
+  const totalRevenue = (stats?.billingByClient ?? []).reduce((s, c) => s + c.amount, 0);
+  const totalHoursAll = (stats?.billingByClient ?? []).reduce((s, c) => s + c.hours, 0);
 
   const avgBarData = stats?.perLawyerAvg
     .filter(l => l.avgHours > 0)

@@ -192,16 +192,33 @@ router.get("/download", async (req, res) => {
 });
 
 router.post("/entries", async (req, res) => {
-  
-
   const { clientId, consultationId, lawyerId, description, hours, date } = req.body;
   const month = date.substring(0, 7);
 
   const [contract] = await db.select().from(contractsTable)
     .where(and(eq(contractsTable.clientId, clientId), eq(contractsTable.isActive, true)))
     .limit(1);
+
   const hourlyRate = contract ? Number(contract.hourlyRate) : 0;
-  const amount = hourlyRate * Number(hours);
+  const subscriptionHours = contract?.subscriptionHours ? Number(contract.subscriptionHours) : 0;
+  const subscriptionAmount = contract?.subscriptionAmount ? Number(contract.subscriptionAmount) : 0;
+
+  let amount: number;
+
+  if (subscriptionHours > 0 && subscriptionAmount > 0) {
+    const [existing] = await db.select({ totalHours: sum(billingEntriesTable.hours) })
+      .from(billingEntriesTable)
+      .where(and(eq(billingEntriesTable.clientId, clientId), eq(billingEntriesTable.month, month)));
+
+    const existingHours = Number(existing?.totalHours ?? 0);
+    const newHours = Number(hours);
+    const subscriptionRate = subscriptionAmount / subscriptionHours;
+    const withinSubscription = Math.max(0, Math.min(newHours, subscriptionHours - existingHours));
+    const overageHours = newHours - withinSubscription;
+    amount = withinSubscription * subscriptionRate + overageHours * hourlyRate;
+  } else {
+    amount = hourlyRate * Number(hours);
+  }
 
   const [entry] = await db.insert(billingEntriesTable).values({
     clientId, consultationId, lawyerId, description, hours: String(hours), amount: String(amount), date, month,

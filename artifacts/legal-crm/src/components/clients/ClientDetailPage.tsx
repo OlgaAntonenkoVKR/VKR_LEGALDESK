@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import { useParams, Link, useLocation } from "wouter";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useGetClient, getGetClientQueryKey, useListEmployees, useUpdateClient } from "@workspace/api-client-react";
@@ -20,6 +20,7 @@ import { useToast } from "@/hooks/use-toast";
 
 const detailsFormSchema = z.object({
   contactPerson: z.string().optional(),
+  position: z.string().optional(),
   email: z.string().email("Некорректный email").optional().or(z.literal("")),
   phone: z.string().optional(),
   assignedLawyerId: z.string().optional().nullable(),
@@ -185,6 +186,9 @@ export function ClientDetailPage({ readOnly = false, backHref, consultationLinkB
   const [period, setPeriod] = useState<Period>("month");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
+  const [contractFileUrl, setContractFileUrl] = useState<string | null>(null);
+  const [contractUploading, setContractUploading] = useState(false);
+  const contractFileRef = useRef<HTMLInputElement>(null);
 
   const { data: representatives } = useQuery<any[]>({
     queryKey: ["client-representatives", id],
@@ -226,6 +230,7 @@ export function ClientDetailPage({ readOnly = false, backHref, consultationLinkB
           subscriptionAmount: data.subscriptionAmount ? Number(data.subscriptionAmount) : null,
           legalAreas: data.legalAreas ? data.legalAreas.split(",").map(s => s.trim()) : [],
           isActive: true,
+          fileUrl: contractFileUrl,
         }),
       }).then(r => r.json()),
     onSuccess: () => {
@@ -243,7 +248,7 @@ export function ClientDetailPage({ readOnly = false, backHref, consultationLinkB
 
   const detailsForm = useForm<z.infer<typeof detailsFormSchema>>({
     resolver: zodResolver(detailsFormSchema),
-    defaultValues: { contactPerson: "", email: "", phone: "", assignedLawyerId: null },
+    defaultValues: { contactPerson: "", position: "", email: "", phone: "", assignedLawyerId: null },
   });
 
   const contractForm = useForm<z.infer<typeof contractFormSchema>>({
@@ -258,6 +263,7 @@ export function ClientDetailPage({ readOnly = false, backHref, consultationLinkB
       const c = client as any;
       detailsForm.reset({
         contactPerson: c.contactPerson || "",
+        position: c.position || "",
         email: c.email || "",
         phone: c.phone || "",
         assignedLawyerId: c.assignedLawyerId || null,
@@ -268,6 +274,7 @@ export function ClientDetailPage({ readOnly = false, backHref, consultationLinkB
 
   const onEditContractOpen = (open: boolean) => {
     if (open && contract) {
+      setContractFileUrl(contract.fileUrl || null);
       contractForm.reset({
         contractNumber: contract.contractNumber || contract.title || "",
         startDate: contract.startDate ? contract.startDate.substring(0, 10) : "",
@@ -299,7 +306,7 @@ export function ClientDetailPage({ readOnly = false, backHref, consultationLinkB
   const onSaveDetails = (values: z.infer<typeof detailsFormSchema>) => {
     const assignedLawyerId = values.assignedLawyerId === "unassigned" ? null : values.assignedLawyerId;
     updateClient.mutate(
-      { clientId: id || "", data: { contactPerson: values.contactPerson, email: values.email, phone: values.phone, assignedLawyerId } as any },
+      { clientId: id || "", data: { contactPerson: values.contactPerson, position: values.position, email: values.email, phone: values.phone, assignedLawyerId } as any },
       {
         onSuccess: () => {
           queryClient.invalidateQueries({ queryKey: getGetClientQueryKey(id || "") });
@@ -459,6 +466,17 @@ export function ClientDetailPage({ readOnly = false, backHref, consultationLinkB
                             />
                             <FormField
                               control={detailsForm.control}
+                              name="position"
+                              render={({ field }) => (
+                                <FormItem>
+                                  <FormLabel>Должность</FormLabel>
+                                  <FormControl><Input {...field} /></FormControl>
+                                  <FormMessage />
+                                </FormItem>
+                              )}
+                            />
+                            <FormField
+                              control={detailsForm.control}
                               name="email"
                               render={({ field }) => (
                                 <FormItem>
@@ -601,24 +619,24 @@ export function ClientDetailPage({ readOnly = false, backHref, consultationLinkB
                   {summaryLoading ? <Skeleton className="h-20 w-full" /> : (
                     <>
                       <button
-                        onClick={() => setActiveTab("tasks")}
+                        onClick={() => setActiveTab("consultations")}
                         className="w-full flex items-center justify-between p-3 rounded-lg bg-blue-50 hover:bg-blue-100 transition-colors cursor-pointer text-left"
                       >
                         <div className="flex items-center gap-2 text-blue-700">
-                          <ListTodo className="h-4 w-4" />
-                          <span className="text-sm font-medium">Задач в работе</span>
+                          <MessageSquare className="h-4 w-4" />
+                          <span className="text-sm font-medium">Консультаций в работе</span>
                         </div>
-                        <span className="text-2xl font-bold text-blue-700">{summary?.activeTasks ?? 0}</span>
+                        <span className="text-2xl font-bold text-blue-700">{summary?.activeConsultations ?? 0}</span>
                       </button>
                       <button
-                        onClick={() => setActiveTab("tasks")}
+                        onClick={() => setActiveTab("consultations")}
                         className="w-full flex items-center justify-between p-3 rounded-lg bg-green-50 hover:bg-green-100 transition-colors cursor-pointer text-left"
                       >
                         <div className="flex items-center gap-2 text-green-700">
                           <CheckSquare className="h-4 w-4" />
-                          <span className="text-sm font-medium">Завершённых задач</span>
+                          <span className="text-sm font-medium">Завершённых консультаций</span>
                         </div>
-                        <span className="text-2xl font-bold text-green-700">{summary?.doneTasks ?? 0}</span>
+                        <span className="text-2xl font-bold text-green-700">{summary?.closedConsultations ?? 0}</span>
                       </button>
                       <button
                         onClick={() => setActiveTab("billing")}
@@ -643,6 +661,13 @@ export function ClientDetailPage({ readOnly = false, backHref, consultationLinkB
                     <CardTitle className="text-lg">Договор</CardTitle>
                   </div>
                   <div className="flex gap-2">
+                    {contract?.fileUrl && (
+                      <a href={contract.fileUrl} target="_blank" rel="noopener noreferrer">
+                        <Button variant="outline" size="sm" className="gap-1.5">
+                          <Download className="h-3.5 w-3.5" /> Скачать договор
+                        </Button>
+                      </a>
+                    )}
                     {contract && (
                       <Button variant="outline" size="sm" className="gap-1.5" onClick={handleDownloadPdf}>
                         <Download className="h-3.5 w-3.5" /> Скачать PDF
@@ -735,6 +760,51 @@ export function ClientDetailPage({ readOnly = false, backHref, consultationLinkB
                                   </FormItem>
                                 )}
                               />
+                              <div className="space-y-2">
+                                <p className="text-sm font-medium">Файл договора</p>
+                                {contractFileUrl && (
+                                  <div className="flex items-center gap-2 p-2 border rounded-md bg-muted/40">
+                                    <FileText className="h-4 w-4 text-muted-foreground shrink-0" />
+                                    <a href={contractFileUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-primary truncate flex-1 hover:underline">
+                                      Загруженный договор
+                                    </a>
+                                    <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setContractFileUrl(null)}>
+                                      Удалить
+                                    </Button>
+                                  </div>
+                                )}
+                                <input
+                                  ref={contractFileRef}
+                                  type="file"
+                                  className="hidden"
+                                  onChange={async (e) => {
+                                    const file = e.target.files?.[0];
+                                    if (!file) return;
+                                    setContractUploading(true);
+                                    const form = new FormData();
+                                    form.append("file", file);
+                                    try {
+                                      const res = await fetch("/api/upload", { method: "POST", body: form, credentials: "include" });
+                                      const data = await res.json();
+                                      setContractFileUrl(data.fileUrl);
+                                    } finally {
+                                      setContractUploading(false);
+                                      if (contractFileRef.current) contractFileRef.current.value = "";
+                                    }
+                                  }}
+                                />
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="w-full gap-2"
+                                  disabled={contractUploading}
+                                  onClick={() => contractFileRef.current?.click()}
+                                >
+                                  <Download className="h-3.5 w-3.5 rotate-180" />
+                                  {contractUploading ? "Загрузка..." : contractFileUrl ? "Заменить файл" : "Загрузить файл договора"}
+                                </Button>
+                              </div>
                               <Button type="submit" className="w-full" disabled={saveContractMutation.isPending}>
                                 {saveContractMutation.isPending ? "Сохранение..." : "Сохранить"}
                               </Button>

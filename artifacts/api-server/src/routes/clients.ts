@@ -161,9 +161,9 @@ router.get("/:clientId/representatives", async (req, res) => {
 
 router.put("/:clientId", async (req, res) => {
   const { clientId } = req.params;
-  const { companyName, contactPerson, email, phone, assignedLawyerId, notes } = req.body;
+  const { companyName, contactPerson, position, email, phone, assignedLawyerId, notes } = req.body;
   const [updated] = await db.update(clientsTable)
-    .set({ companyName, contactPerson, email, phone, assignedLawyerId, notes })
+    .set({ companyName, contactPerson, position, email, phone, assignedLawyerId, notes } as any)
     .where(eq(clientsTable.id, clientId))
     .returning();
   if (!updated) return res.status(404).json({ error: "Not found" });
@@ -174,7 +174,7 @@ router.put("/:clientId/contract", async (req, res) => {
   const { clientId } = req.params;
   const {
     contractNumber, title, hourlyRate, subscriptionHours, subscriptionAmount,
-    startDate, endDate, legalAreas, isActive,
+    startDate, endDate, legalAreas, isActive, fileUrl,
   } = req.body;
 
   const existing = await db.select({ id: contractsTable.id })
@@ -194,6 +194,7 @@ router.put("/:clientId/contract", async (req, res) => {
         ...(contractNumber !== undefined ? { contractNumber } as any : {}),
         ...(legalAreas !== undefined ? { legalAreas } as any : {}),
         ...(subscriptionAmount !== undefined ? { subscriptionAmount } as any : {}),
+        ...(fileUrl !== undefined ? { fileUrl } : {}),
       })
       .where(eq(contractsTable.id, existing[0].id))
       .returning();
@@ -210,6 +211,7 @@ router.put("/:clientId/contract", async (req, res) => {
       ...(contractNumber !== undefined ? { contractNumber } as any : {}),
       ...(legalAreas !== undefined ? { legalAreas } as any : {}),
       ...(subscriptionAmount !== undefined ? { subscriptionAmount } as any : {}),
+      ...(fileUrl !== undefined ? { fileUrl } : {}),
     }).returning();
     return res.status(201).json(created);
   }
@@ -230,23 +232,23 @@ router.get("/:clientId/summary", async (req, res) => {
       lte(billingEntriesTable.month, end),
     ));
 
-  const [activeTasks] = await db.select({ count: count() }).from(tasksTable)
+  const [activeConsultations] = await db.select({ count: count() }).from(consultationsTable)
     .where(and(
-      eq(tasksTable.clientId, clientId),
-      inArray(tasksTable.status, ["todo", "in_progress"] as any[]),
+      eq(consultationsTable.clientId, clientId),
+      inArray(consultationsTable.status, ["in_progress", "open", "resumed"] as any[]),
     ));
 
-  const [doneTasks] = await db.select({ count: count() }).from(tasksTable)
+  const [closedConsultations] = await db.select({ count: count() }).from(consultationsTable)
     .where(and(
-      eq(tasksTable.clientId, clientId),
-      eq(tasksTable.status, "done" as any),
+      eq(consultationsTable.clientId, clientId),
+      eq(consultationsTable.status, "closed" as any),
     ));
 
   return res.json({
     clientId,
     period,
-    activeTasks: Number(activeTasks?.count ?? 0),
-    doneTasks: Number(doneTasks?.count ?? 0),
+    activeConsultations: Number(activeConsultations?.count ?? 0),
+    closedConsultations: Number(closedConsultations?.count ?? 0),
     billingAmount: Number(billingAgg?.amount ?? 0),
     billingHours: Number(billingAgg?.hoursSpent ?? 0),
   });
