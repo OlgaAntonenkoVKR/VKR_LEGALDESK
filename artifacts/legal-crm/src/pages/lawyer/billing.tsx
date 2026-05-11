@@ -58,17 +58,21 @@ export default function LawyerBilling() {
   const { user } = useAuth();
   const { data: clientsData } = useListClients();
   const [filterClientId, setFilterClientId] = useState("all");
-  const [periodMode, setPeriodMode] = useState<"all" | "month" | "custom">("all");
+  const [periodMode, setPeriodMode] = useState<"all" | "current" | "month" | "custom">("all");
   const [filterMonth, setFilterMonth] = useState("all");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const [downloading, setDownloading] = useState(false);
   const [downloadingAct, setDownloadingAct] = useState(false);
 
+  const todayStr = new Date().toISOString().substring(0, 10);
+  const currentMonthStr = todayStr.substring(0, 7);
+
   const params = new URLSearchParams();
   if (user?.id) params.set("lawyerId", user.id);
   if (filterClientId !== "all") params.set("clientId", filterClientId);
-  if (periodMode === "month" && filterMonth !== "all") params.set("month", filterMonth);
+  if (periodMode === "current") params.set("month", currentMonthStr);
+  else if (periodMode === "month" && filterMonth !== "all") params.set("month", filterMonth);
 
   const { data: rawEntries, isLoading } = useQuery<BillingEntry[]>({
     queryKey: ["lawyer-billing-entries", user?.id, filterClientId, periodMode, filterMonth],
@@ -84,15 +88,13 @@ export default function LawyerBilling() {
         if (customEnd && e.date > customEnd) return false;
         return true;
       })
+    : periodMode === "current"
+    ? entries.filter(e => e.date <= todayStr)
     : entries;
 
   const totalHours = filteredEntries.reduce((s, e) => s + Number(e.hours), 0);
   const totalAmount = filteredEntries.reduce((s, e) => s + Number(e.amount), 0);
-
-  const currentMonth = new Date().toISOString().substring(0, 7);
-  const currentEntries = filteredEntries.filter(e => e.month === currentMonth);
-  const currentHours = currentEntries.reduce((s, e) => s + Number(e.hours), 0);
-  const currentAmount = currentEntries.reduce((s, e) => s + Number(e.amount), 0);
+  const totalWithVat = totalAmount * 1.22;
 
   const byMonth = new Map<string, BillingEntry[]>();
   for (const e of [...filteredEntries].sort((a, b) => b.date.localeCompare(a.date))) {
@@ -110,6 +112,9 @@ export default function LawyerBilling() {
     if (periodMode === "custom") {
       if (customStart) p.set("startDate", customStart);
       if (customEnd) p.set("endDate", customEnd);
+    } else if (periodMode === "current") {
+      p.set("startDate", currentMonthStr + "-01");
+      p.set("endDate", todayStr);
     } else if (periodMode === "month" && filterMonth !== "all") {
       p.set("startDate", filterMonth + "-01");
       const [y, m] = filterMonth.split("-").map(Number);
@@ -205,6 +210,7 @@ export default function LawyerBilling() {
                   <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">Все периоды</SelectItem>
+                    <SelectItem value="current">Текущий месяц</SelectItem>
                     <SelectItem value="month">По месяцу</SelectItem>
                     <SelectItem value="custom">Произвольный</SelectItem>
                   </SelectContent>
@@ -272,15 +278,12 @@ export default function LawyerBilling() {
           <Card>
             <CardHeader className="pb-2 pt-4 px-4">
               <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-                <TrendingUp className="h-4 w-4" /> Текущий месяц
+                <TrendingUp className="h-4 w-4" /> Всего с НДС
               </CardTitle>
             </CardHeader>
             <CardContent className="px-4 pb-4">
               {isLoading ? <Skeleton className="h-7 w-24" /> : (
-                <div>
-                  <p className="text-2xl font-bold">{formatMoney(currentAmount)}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">{formatHours(currentHours)}</p>
-                </div>
+                <p className="text-2xl font-bold">{formatMoney(totalWithVat)}</p>
               )}
             </CardContent>
           </Card>

@@ -432,13 +432,46 @@ router.post("/:consultationId/billing", async (req, res) => {
 
   const totalHours = (Number(hours ?? 0) + Number(minutes ?? 0) / 60);
 
-  const [contract] = await db.select({ hourlyRate: contractsTable.hourlyRate })
+  const [contract] = await db.select({
+    hourlyRate: contractsTable.hourlyRate,
+    subscriptionHours: contractsTable.subscriptionHours,
+    subscriptionAmount: contractsTable.subscriptionAmount,
+  })
     .from(contractsTable)
     .where(and(eq(contractsTable.clientId, consultation.clientId), eq(contractsTable.isActive, true)))
     .limit(1);
 
-  const rate = Number(contract?.hourlyRate ?? 0);
-  const amount = totalHours * rate;
+  let amount: number;
+
+  if (contract?.subscriptionHours && contract?.subscriptionAmount) {
+    const thisMonth = currentMonth();
+    const [monthUsed] = await db.select({
+      usedHours: sql<string>`COALESCE(SUM(${billingEntriesTable.hours}::numeric), 0)`,
+    }).from(billingEntriesTable)
+      .where(and(
+        eq(billingEntriesTable.clientId, consultation.clientId),
+        eq(billingEntriesTable.month, thisMonth),
+      ));
+
+    const usedHours = Number(monthUsed?.usedHours ?? 0);
+    const subHours = Number(contract.subscriptionHours);
+    const subAmount = Number(contract.subscriptionAmount);
+    const hourlyRate = Number(contract.hourlyRate);
+    const subRatePerHour = subHours > 0 ? subAmount / subHours : 0;
+
+    if (usedHours >= subHours) {
+      amount = totalHours * hourlyRate;
+    } else if (usedHours + totalHours <= subHours) {
+      amount = totalHours * subRatePerHour;
+    } else {
+      const withinSub = subHours - usedHours;
+      const aboveSub = totalHours - withinSub;
+      amount = withinSub * subRatePerHour + aboveSub * hourlyRate;
+    }
+  } else {
+    const rate = Number(contract?.hourlyRate ?? 0);
+    amount = totalHours * rate;
+  }
   const today = new Date();
 
   await db.insert(billingEntriesTable).values({
