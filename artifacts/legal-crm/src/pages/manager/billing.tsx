@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/contexts/AuthContext";
 import { useListEmployees, useListClients } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -54,6 +55,7 @@ function generatePast18Months() {
 }
 
 export default function ManagerBillingPage() {
+  const { user } = useAuth();
   const [filterLawyerId, setFilterLawyerId] = useState("all");
   const [filterClientId, setFilterClientId] = useState("all");
   const [periodMode, setPeriodMode] = useState<"all" | "month" | "custom">("all");
@@ -66,13 +68,15 @@ export default function ManagerBillingPage() {
   const { data: employees } = useListEmployees();
   const { data: clientsData } = useListClients();
 
+  const resolvedLawyerId = filterLawyerId === "me" ? (user?.id ?? "") : filterLawyerId === "all" ? "" : filterLawyerId;
+
   const params = new URLSearchParams();
-  if (filterLawyerId !== "all") params.set("lawyerId", filterLawyerId);
+  if (resolvedLawyerId) params.set("lawyerId", resolvedLawyerId);
   if (filterClientId !== "all") params.set("clientId", filterClientId);
   if (periodMode === "month" && filterMonth !== "all") params.set("month", filterMonth);
 
   const { data: rawEntries, isLoading } = useQuery<BillingEntry[]>({
-    queryKey: ["manager-billing-entries", filterLawyerId, filterClientId, periodMode, filterMonth, customStart, customEnd],
+    queryKey: ["manager-billing-entries", resolvedLawyerId, filterClientId, periodMode, filterMonth, customStart, customEnd],
     queryFn: () =>
       fetch(`/api/billing/entries?${params}`, { credentials: "include" }).then(r => r.json()),
   });
@@ -204,7 +208,8 @@ export default function ManagerBillingPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">Все юристы</SelectItem>
-                    {employees?.filter(e => e.userId).map(e => <SelectItem key={e.userId!} value={e.userId!}>{e.fullName}</SelectItem>)}
+                    <SelectItem value="me">Только я</SelectItem>
+                    {employees?.filter(e => e.userId && e.userId !== user?.id).map(e => <SelectItem key={e.userId!} value={e.userId!}>{e.fullName}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>

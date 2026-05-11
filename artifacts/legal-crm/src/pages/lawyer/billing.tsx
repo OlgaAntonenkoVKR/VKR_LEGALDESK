@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
-import { useListClients } from "@workspace/api-client-react";
+import { useListClients, useListEmployees } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
@@ -57,6 +57,8 @@ function generatePast18Months() {
 export default function LawyerBilling() {
   const { user } = useAuth();
   const { data: clientsData } = useListClients();
+  const { data: employees } = useListEmployees();
+  const [filterLawyerId, setFilterLawyerId] = useState("me");
   const [filterClientId, setFilterClientId] = useState("all");
   const [periodMode, setPeriodMode] = useState<"all" | "current" | "month" | "custom">("all");
   const [filterMonth, setFilterMonth] = useState("all");
@@ -68,14 +70,16 @@ export default function LawyerBilling() {
   const todayStr = new Date().toISOString().substring(0, 10);
   const currentMonthStr = todayStr.substring(0, 7);
 
+  const resolvedLawyerId = filterLawyerId === "me" ? (user?.id ?? "") : filterLawyerId === "all" ? "" : filterLawyerId;
+
   const params = new URLSearchParams();
-  if (user?.id) params.set("lawyerId", user.id);
+  if (resolvedLawyerId) params.set("lawyerId", resolvedLawyerId);
   if (filterClientId !== "all") params.set("clientId", filterClientId);
   if (periodMode === "current") params.set("month", currentMonthStr);
   else if (periodMode === "month" && filterMonth !== "all") params.set("month", filterMonth);
 
   const { data: rawEntries, isLoading } = useQuery<BillingEntry[]>({
-    queryKey: ["lawyer-billing-entries", user?.id, filterClientId, periodMode, filterMonth],
+    queryKey: ["lawyer-billing-entries", resolvedLawyerId, filterClientId, periodMode, filterMonth],
     queryFn: () =>
       fetch(`/api/billing/entries?${params}`, { credentials: "include" }).then(r => r.json()),
     enabled: !!user?.id,
@@ -104,7 +108,7 @@ export default function LawyerBilling() {
   const months = [...byMonth.entries()].sort((a, b) => b[0].localeCompare(a[0]));
 
   const past18Months = generatePast18Months();
-  const hasFilters = filterClientId !== "all" || periodMode !== "all";
+  const hasFilters = filterLawyerId !== "me" || filterClientId !== "all" || periodMode !== "all";
 
   function buildDateParams() {
     const p = new URLSearchParams();
@@ -121,7 +125,7 @@ export default function LawyerBilling() {
       const lastDay = new Date(y, m, 0).getDate();
       p.set("endDate", filterMonth + "-" + String(lastDay).padStart(2, "0"));
     }
-    if (user?.id) p.set("lawyerId", user.id);
+    if (resolvedLawyerId) p.set("lawyerId", resolvedLawyerId);
     return p;
   }
 
@@ -195,6 +199,19 @@ export default function LawyerBilling() {
           <CardContent className="px-4 pb-4">
             <div className="flex flex-wrap gap-3 items-end">
               <div className="flex flex-col gap-1.5 min-w-[160px]">
+                <label className="text-xs font-medium text-muted-foreground">Юрист</label>
+                <Select value={filterLawyerId} onValueChange={setFilterLawyerId}>
+                  <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="me">Только я</SelectItem>
+                    <SelectItem value="all">Все юристы</SelectItem>
+                    {employees?.filter((e: any) => e.userId && e.userId !== user?.id).map((e: any) => (
+                      <SelectItem key={e.userId} value={e.userId}>{e.fullName}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex flex-col gap-1.5 min-w-[160px]">
                 <label className="text-xs font-medium text-muted-foreground">Клиент</label>
                 <Select value={filterClientId} onValueChange={setFilterClientId}>
                   <SelectTrigger className="h-8 text-sm"><SelectValue placeholder="Все клиенты" /></SelectTrigger>
@@ -244,7 +261,7 @@ export default function LawyerBilling() {
               )}
               {hasFilters && (
                 <Button variant="outline" size="sm" className="h-8 mt-auto"
-                  onClick={() => { setFilterClientId("all"); setPeriodMode("all"); setFilterMonth("all"); setCustomStart(""); setCustomEnd(""); }}>
+                  onClick={() => { setFilterLawyerId("me"); setFilterClientId("all"); setPeriodMode("all"); setFilterMonth("all"); setCustomStart(""); setCustomEnd(""); }}>
                   Сбросить
                 </Button>
               )}
