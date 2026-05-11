@@ -346,8 +346,16 @@ export default function ClientDashboard() {
                             <div className="flex items-start justify-between gap-2">
                               <p className="text-sm font-medium leading-tight truncate">{c.title}</p>
                               <Badge
-                                variant={needsAction ? "outline" : "secondary"}
-                                className={`shrink-0 text-xs ${needsAction ? "border-amber-400 text-amber-700 dark:text-amber-400" : ""}`}
+                                variant="outline"
+                                className={`shrink-0 text-xs ${
+                                  statusStr === "open"
+                                    ? "border-blue-300 text-blue-700 bg-blue-50 dark:bg-blue-950/30 dark:border-blue-800 dark:text-blue-400"
+                                    : statusStr === "in_progress"
+                                    ? "border-orange-300 text-orange-700 bg-orange-50 dark:bg-orange-950/30 dark:border-orange-800 dark:text-orange-400"
+                                    : statusStr === "resumed"
+                                    ? "border-amber-400 text-amber-700 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-800 dark:text-amber-400"
+                                    : ""
+                                }`}
                               >
                                 {STATUS_LABEL[c.status] ?? c.status}
                               </Badge>
@@ -361,11 +369,6 @@ export default function ClientDashboard() {
                                 </>
                               )}
                             </div>
-                            {needsAction && (
-                              <p className="text-xs font-medium text-amber-600 dark:text-amber-400 mt-1">
-                                ⚡ Требуется ваше действие
-                              </p>
-                            )}
                           </div>
                           <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
                         </div>
