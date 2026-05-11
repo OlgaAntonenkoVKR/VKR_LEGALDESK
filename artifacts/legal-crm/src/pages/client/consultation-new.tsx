@@ -1,14 +1,12 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useCreateConsultation, getListConsultationsQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, Link } from "wouter";
-import { z } from "zod";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Card, CardContent } from "@/components/ui/card";
-import { ArrowLeft, Scale, Building2, Calculator, Users, Briefcase, ChevronRight } from "lucide-react";
+import { ArrowLeft, Scale, Building2, Calculator, Users, Briefcase, ChevronRight, Paperclip, X, Loader2, FileText } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -58,6 +56,12 @@ const TOPICS: Record<LegalAreaId, string[]> = {
   other: ["Иное"],
 };
 
+function formatFileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} Б`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
+}
+
 export default function ClientNewConsultation() {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
@@ -70,16 +74,22 @@ export default function ClientNewConsultation() {
   const [customTopic, setCustomTopic] = useState("");
   const [initialMessage, setInitialMessage] = useState("");
   const [submitError, setSubmitError] = useState("");
+  const [pendingFile, setPendingFile] = useState<{ file: File; name: string; size: number } | null>(null);
+  const [uploading, setUploading] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const areaTopics = selectedArea ? TOPICS[selectedArea] : [];
   const topicIsOther = selectedTopic === "Иное";
   const finalTitle = topicIsOther ? customTopic.trim() : selectedTopic;
 
+  const isSubmitting = createConsultation.isPending || uploading;
+
   const canSubmit =
     selectedArea &&
     finalTitle.length >= 2 &&
     initialMessage.trim().length >= 10 &&
-    !createConsultation.isPending;
+    !isSubmitting;
 
   function handleSelectArea(id: LegalAreaId) {
     setSelectedArea(id);
@@ -88,7 +98,19 @@ export default function ClientNewConsultation() {
     setStep(2);
   }
 
-  function handleSubmit(e: React.FormEvent) {
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPendingFile({ file, name: file.name, size: file.size });
+    e.target.value = "";
+  }
+
+  function handleRemoveFile() {
+    setPendingFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSubmitError("");
 
@@ -112,9 +134,36 @@ export default function ClientNewConsultation() {
         } as any,
       },
       {
-        onSuccess: (data) => {
-          toast({ title: "Запрос успешно отправлен" });
+        onSuccess: async (data) => {
           queryClient.invalidateQueries({ queryKey: getListConsultationsQueryKey() });
+
+          if (pendingFile) {
+            setUploading(true);
+            try {
+              const fd = new FormData();
+              fd.append("file", pendingFile.file);
+              const uploadRes = await fetch("/api/upload", {
+                method: "POST",
+                body: fd,
+                credentials: "include",
+              });
+              if (!uploadRes.ok) throw new Error("upload failed");
+              const { fileUrl, fileName, fileSize } = await uploadRes.json();
+
+              await fetch(`/api/consultations/${data.id}/messages`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                credentials: "include",
+                body: JSON.stringify({ fileUrl, fileName, fileSize }),
+              });
+            } catch {
+              toast({ title: "Запрос отправлен, но файл не прикреплён", variant: "destructive" });
+            } finally {
+              setUploading(false);
+            }
+          }
+
+          toast({ title: "Запрос успешно отправлен" });
           setLocation(`/client/consultations/${data.id}`);
         },
         onError: () => {
@@ -178,7 +227,7 @@ export default function ClientNewConsultation() {
           </div>
         )}
 
-        {/* STEP 2 — Topic + message */}
+        {/* STEP 2 — Topic + message + file */}
         {step === 2 && selectedArea && (
           <form onSubmit={handleSubmit} className="flex flex-col gap-5">
             {/* Topic select */}
@@ -229,6 +278,46 @@ export default function ClientNewConsultation() {
               <p className="text-xs text-muted-foreground">Минимум 10 символов</p>
             </div>
 
+            {/* File attachment */}
+            <div className="space-y-2">
+              <Label>Документ (необязательно)</Label>
+              <input
+                ref={fileInputRef}
+                type="file"
+                className="hidden"
+                onChange={handleFileChange}
+                accept="*/*"
+              />
+              {pendingFile ? (
+                <div className="flex items-center gap-3 rounded-lg border bg-muted/30 px-3 py-2.5">
+                  <FileText className="h-4 w-4 text-muted-foreground shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium truncate">{pendingFile.name}</p>
+                    <p className="text-xs text-muted-foreground">{formatFileSize(pendingFile.size)}</p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 shrink-0"
+                    onClick={handleRemoveFile}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="gap-2 w-full sm:w-auto"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Paperclip className="h-4 w-4" />
+                  Прикрепить файл
+                </Button>
+              )}
+            </div>
+
             {submitError && (
               <p className="text-sm text-destructive">{submitError}</p>
             )}
@@ -240,7 +329,14 @@ export default function ClientNewConsultation() {
                 ) : null}
               </p>
               <Button type="submit" disabled={!canSubmit}>
-                {createConsultation.isPending ? "Отправка..." : "Отправить запрос"}
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    {uploading ? "Загрузка файла..." : "Отправка..."}
+                  </>
+                ) : (
+                  "Отправить запрос"
+                )}
               </Button>
             </div>
           </form>
