@@ -32,9 +32,12 @@ router.get("/current", async (req, res) => {
     }).from(billingEntriesTable)
       .where(and(eq(billingEntriesTable.clientId, clientId), eq(billingEntriesTable.month, month)));
 
+    const clientRow = await db.query.clientsTable.findFirst({ where: (t, { eq }) => eq(t.id, clientId) });
+
     return res.json({
       id: `current_${clientId}`,
       clientId,
+      clientName: clientRow?.companyName ?? null,
       month,
       hoursSpent: Number(agg?.hoursSpent ?? 0),
       amount: Number(agg?.amount ?? 0),
@@ -84,7 +87,16 @@ router.get("/history", async (req, res) => {
 });
 
 router.get("/entries", async (req, res) => {
-  const { clientId, month, lawyerId } = req.query as { clientId?: string; month?: string; lawyerId?: string };
+  let { clientId, month, lawyerId } = req.query as { clientId?: string; month?: string; lawyerId?: string };
+
+  if (!clientId) {
+    const user = await db.query.usersTable.findFirst({ where: (t, { eq }) => eq(t.id, req.session.userId!) });
+    if (user?.role === "client") {
+      const client = await db.query.clientsTable.findFirst({ where: (t, { eq }) => eq(t.userId, req.session.userId!) });
+      if (client) clientId = client.id;
+    }
+  }
+
   const conditions = [];
   if (clientId) conditions.push(eq(billingEntriesTable.clientId, clientId));
   if (month) conditions.push(eq(billingEntriesTable.month, month));

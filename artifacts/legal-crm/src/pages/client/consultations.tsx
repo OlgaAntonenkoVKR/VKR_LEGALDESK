@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import {
   useListConsultations,
   LegalArea,
@@ -17,7 +17,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Plus, MessageSquare, ChevronRight, SlidersHorizontal, X } from "lucide-react";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
 
@@ -47,10 +47,22 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 export default function ClientConsultations() {
+  const search = useSearch();
+  const urlParams = new URLSearchParams(search);
+  const urlStatus = urlParams.get("status") ?? "";
+
   const [legalArea, setLegalArea] = useState<string>("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo]   = useState("");
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<string>(urlStatus);
+  const [filtersOpen, setFiltersOpen] = useState(!!urlStatus);
+
+  useEffect(() => {
+    if (urlStatus) {
+      setStatusFilter(urlStatus);
+      setFiltersOpen(true);
+    }
+  }, [urlStatus]);
 
   const params = useMemo(() => ({
     ...(legalArea && legalArea !== "all" ? { legalArea: legalArea as any } : {}),
@@ -59,14 +71,22 @@ export default function ClientConsultations() {
   }), [legalArea, dateFrom, dateTo]);
 
   const { data, isLoading } = useListConsultations(params);
-  const items = data?.items ?? [];
+  const allItems = data?.items ?? [];
 
-  const hasFilters = legalArea !== "all" || dateFrom || dateTo;
+  const items = useMemo(() => {
+    if (!statusFilter || statusFilter === "all") return allItems;
+    if (statusFilter === "active") return allItems.filter((c) => ["open", "in_progress", "resumed"].includes(c.status as string));
+    if (statusFilter === "closed") return allItems.filter((c) => c.status === "closed");
+    return allItems.filter((c) => c.status === statusFilter);
+  }, [allItems, statusFilter]);
+
+  const hasFilters = legalArea !== "all" || dateFrom || dateTo || (statusFilter && statusFilter !== "all");
 
   function clearFilters() {
     setLegalArea("all");
     setDateFrom("");
     setDateTo("");
+    setStatusFilter("");
   }
 
   return (

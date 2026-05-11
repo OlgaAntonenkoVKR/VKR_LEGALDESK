@@ -1,9 +1,11 @@
+import { useState, useMemo } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   useGetCurrentBilling,
   useGetActiveContract,
   useListConsultations,
   useListDocuments,
+  useListBillingEntries,
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -20,15 +22,15 @@ import {
   Plus,
   Clock,
   Banknote,
-  CalendarDays,
   User,
   ChevronRight,
   CheckCircle2,
   Loader2,
   RotateCcw,
   Inbox,
+  Calendar,
 } from "lucide-react";
-import { format, formatDistanceToNow } from "date-fns";
+import { format, formatDistanceToNow, startOfQuarter, endOfQuarter } from "date-fns";
 import { ru } from "date-fns/locale";
 
 const STATUS_LABEL: Record<string, string> = {
@@ -56,18 +58,45 @@ function formatHours(n: number | string | undefined) {
   return Number(n).toLocaleString("ru-RU", { maximumFractionDigits: 1 });
 }
 
+type PeriodType = "month" | "quarter" | "custom";
+
+function getCurrentQuarterRange() {
+  const now = new Date();
+  return {
+    start: format(startOfQuarter(now), "yyyy-MM-dd"),
+    end: format(endOfQuarter(now), "yyyy-MM-dd"),
+    label: `Q${Math.ceil((now.getMonth() + 1) / 3)} ${now.getFullYear()}`,
+  };
+}
+
+function getCurrentMonthRange() {
+  const now = new Date();
+  return {
+    start: format(new Date(now.getFullYear(), now.getMonth(), 1), "yyyy-MM-dd"),
+    end: format(new Date(now.getFullYear(), now.getMonth() + 1, 0), "yyyy-MM-dd"),
+    label: format(now, "LLLL yyyy", { locale: ru }),
+  };
+}
+
 export default function ClientDashboard() {
   const { user } = useAuth();
+
+  const [periodType, setPeriodType] = useState<PeriodType>("month");
+  const [customStart, setCustomStart] = useState("");
+  const [customEnd, setCustomEnd] = useState("");
 
   const { data: billing, isLoading: billingLoading } = useGetCurrentBilling({});
   const { data: contract, isLoading: contractLoading } = useGetActiveContract("me");
   const { data: consultationsData, isLoading: consultLoading } = useListConsultations({});
   const { data: documentsData, isLoading: docsLoading } = useListDocuments({ type: "outgoing" as any });
+  const { data: allEntries = [], isLoading: entriesLoading } = useListBillingEntries({});
 
   const allConsultations = consultationsData?.items ?? [];
   const activeConsultations = allConsultations
     .filter((c) => ["open", "in_progress", "resumed"].includes(c.status as string))
     .sort((a, b) => new Date(b.updatedAt ?? b.createdAt).getTime() - new Date(a.updatedAt ?? a.createdAt).getTime());
+
+  const closedCount = allConsultations.filter((c) => c.status === "closed").length;
 
   const recentActivity = [...allConsultations]
     .sort((a, b) => new Date(b.updatedAt ?? b.createdAt).getTime() - new Date(a.updatedAt ?? a.createdAt).getTime())
@@ -86,13 +115,41 @@ export default function ClientDashboard() {
   const progressPercent = subscriptionHours > 0 ? Math.min((hoursSpent / subscriptionHours) * 100, 100) : 0;
   const isLowHours = hoursLeft !== null && hoursLeft < 3;
 
+  const companyName = (billing as any)?.clientName ?? null;
+
+  const periodRange = useMemo(() => {
+    if (periodType === "month") return getCurrentMonthRange();
+    if (periodType === "quarter") return getCurrentQuarterRange();
+    return {
+      start: customStart,
+      end: customEnd,
+      label: customStart && customEnd
+        ? `${format(new Date(customStart), "d MMM", { locale: ru })} — ${format(new Date(customEnd), "d MMM yyyy", { locale: ru })}`
+        : "Период",
+    };
+  }, [periodType, customStart, customEnd]);
+
+  const filteredEntries = useMemo(() => {
+    if (!periodRange.start || !periodRange.end) return [];
+    return allEntries.filter((e) => {
+      const d = e.date;
+      return d >= periodRange.start && d <= periodRange.end;
+    });
+  }, [allEntries, periodRange]);
+
+  const periodHours = filteredEntries.reduce((s, e) => s + Number(e.hours), 0);
+  const periodAmount = filteredEntries.reduce((s, e) => s + Number(e.amount), 0);
+
   return (
     <AppLayout>
       <div className="flex flex-col gap-2 mb-6">
         <h1 className="text-2xl font-bold tracking-tight">
-          Добро пожаловать, {user?.fullName?.split(" ")[0]}
+          Добро пожаловать, {user?.fullName}
         </h1>
         <p className="text-muted-foreground text-sm">
+          {companyName
+            ? <><span className="font-medium text-foreground">{companyName}</span> · </>
+            : null}
           {format(new Date(), "d MMMM yyyy", { locale: ru })} · Обзор вашего юридического кабинета
         </p>
       </div>
@@ -101,31 +158,56 @@ export default function ClientDashboard() {
         {/* ── LEFT COLUMN ─────────────────────────────────── */}
         <div className="flex flex-col gap-6">
 
-          {/* BLOCK 1 — Абонемент и деньги */}
+          {/* BLOCK 1 — Стоимость услуг */}
           <Card className={isLowHours ? "border-red-300 bg-red-50/50 dark:bg-red-950/20 dark:border-red-900" : ""}>
             <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between flex-wrap gap-2">
                 <CardTitle className="text-base font-semibold flex items-center gap-2">
                   <Banknote className="h-4 w-4 text-muted-foreground" />
-                  Абонемент на {format(new Date(), "LLLL yyyy", { locale: ru })}
+                  Стоимость услуг
                 </CardTitle>
-                {isLowHours && (
-                  <div className="flex items-center gap-1.5 text-red-600 text-xs font-medium">
-                    <AlertTriangle className="h-3.5 w-3.5" />
-                    Осталось мало часов
-                  </div>
-                )}
+                <div className="flex items-center gap-1">
+                  {(["month", "quarter", "custom"] as PeriodType[]).map((pt) => (
+                    <Button
+                      key={pt}
+                      variant={periodType === pt ? "default" : "ghost"}
+                      size="sm"
+                      className="h-7 px-2.5 text-xs"
+                      onClick={() => setPeriodType(pt)}
+                    >
+                      {pt === "month" ? "Месяц" : pt === "quarter" ? "Квартал" : "Период"}
+                    </Button>
+                  ))}
+                </div>
               </div>
+              {periodType === "custom" && (
+                <div className="flex items-center gap-2 pt-1 flex-wrap">
+                  <input
+                    type="date"
+                    className="h-8 rounded-md border border-input bg-background px-2 text-sm text-foreground"
+                    value={customStart}
+                    onChange={(e) => setCustomStart(e.target.value)}
+                  />
+                  <span className="text-muted-foreground text-sm">—</span>
+                  <input
+                    type="date"
+                    className="h-8 rounded-md border border-input bg-background px-2 text-sm text-foreground"
+                    value={customEnd}
+                    onChange={(e) => setCustomEnd(e.target.value)}
+                  />
+                </div>
+              )}
             </CardHeader>
             <CardContent className="space-y-4">
-              {billingLoading || contractLoading ? (
+              {(billingLoading || contractLoading || (periodType !== "month" && entriesLoading)) ? (
                 <div className="space-y-3">
                   <Skeleton className="h-4 w-1/2" />
                   <Skeleton className="h-3 w-full" />
                   <Skeleton className="h-6 w-1/3" />
                 </div>
-              ) : (
+              ) : periodType === "month" ? (
                 <>
+                  <p className="text-xs text-muted-foreground capitalize">{periodRange.label}</p>
                   {subscriptionHours > 0 ? (
                     <>
                       <div className="flex items-end justify-between gap-4">
@@ -161,9 +243,7 @@ export default function ClientDashboard() {
                       {isLowHours && (
                         <div className="flex items-start gap-2 rounded-md bg-red-100 dark:bg-red-950/40 border border-red-200 dark:border-red-900 p-3 text-sm text-red-700 dark:text-red-400">
                           <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-                          <span>
-                            Осталось менее 3 часов по абонементу. Свяжитесь с юристом для пополнения.
-                          </span>
+                          <span>Осталось менее 3 часов по абонементу. Свяжитесь с юристом для пополнения.</span>
                         </div>
                       )}
                     </>
@@ -180,11 +260,44 @@ export default function ClientDashboard() {
                     </div>
                   )}
                 </>
+              ) : (
+                <>
+                  <p className="text-xs text-muted-foreground capitalize">{periodRange.label}</p>
+                  {periodType === "custom" && (!customStart || !customEnd) ? (
+                    <p className="text-sm text-muted-foreground py-2">Выберите период</p>
+                  ) : (
+                    <div className="flex items-end justify-between gap-4">
+                      <div>
+                        <p className="text-3xl font-bold tabular-nums">{formatRub(periodAmount)}</p>
+                        <p className="text-sm text-muted-foreground mt-0.5">начислено за период</p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="text-xl font-bold">{formatHours(periodHours)} ч</p>
+                        <p className="text-xs text-muted-foreground">отработано</p>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </CardContent>
           </Card>
 
-          {/* BLOCK 2 — Активные запросы */}
+          {/* BLOCK 2 — Новый запрос (moved up) */}
+          <Link href="/client/consultations/new">
+            <div className="flex items-center justify-between rounded-xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 hover:border-primary/60 transition-all cursor-pointer p-5 group">
+              <div>
+                <p className="text-base font-semibold text-primary">Новый запрос</p>
+                <p className="text-sm text-muted-foreground mt-0.5">
+                  Отправьте вопрос юристу — ответим в кратчайшие сроки
+                </p>
+              </div>
+              <div className="bg-primary rounded-full p-3 group-hover:scale-110 transition-transform">
+                <Plus className="h-5 w-5 text-white" />
+              </div>
+            </div>
+          </Link>
+
+          {/* BLOCK 3 — Активные запросы */}
           <Card>
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between">
@@ -264,7 +377,7 @@ export default function ClientDashboard() {
             </CardContent>
           </Card>
 
-          {/* BLOCK 3 — Последние события */}
+          {/* BLOCK 4 — Последние события */}
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base font-semibold flex items-center gap-2">
@@ -285,10 +398,10 @@ export default function ClientDashboard() {
                     const date = c.updatedAt ?? c.createdAt;
                     const cStatus = c.status as string;
                     let eventText = "";
-                    if (cStatus === "closed") eventText = `Юрист ответил на запрос`;
-                    else if (cStatus === "in_progress") eventText = `Запрос взят в работу`;
-                    else if (cStatus === "resumed") eventText = `Запрос возобновлён`;
-                    else eventText = `Новый запрос создан`;
+                    if (cStatus === "closed") eventText = "Юрист ответил на запрос";
+                    else if (cStatus === "in_progress") eventText = "Запрос взят в работу";
+                    else if (cStatus === "resumed") eventText = "Запрос возобновлён";
+                    else eventText = "Новый запрос создан";
 
                     return (
                       <Link key={c.id} href={`/client/consultations/${c.id}`}>
@@ -313,7 +426,7 @@ export default function ClientDashboard() {
             </CardContent>
           </Card>
 
-          {/* BLOCK 4 — Документы */}
+          {/* BLOCK 5 — Документы */}
           <Card>
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between">
@@ -364,21 +477,6 @@ export default function ClientDashboard() {
               )}
             </CardContent>
           </Card>
-
-          {/* BLOCK 5 — Быстрый запрос */}
-          <Link href="/client/consultations/new">
-            <div className="flex items-center justify-between rounded-xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 hover:border-primary/60 transition-all cursor-pointer p-6 group">
-              <div>
-                <p className="text-base font-semibold text-primary">Задать новый вопрос</p>
-                <p className="text-sm text-muted-foreground mt-0.5">
-                  Отправьте запрос юристу — ответим в кратчайшие сроки
-                </p>
-              </div>
-              <div className="bg-primary rounded-full p-3 group-hover:scale-110 transition-transform">
-                <Plus className="h-5 w-5 text-white" />
-              </div>
-            </div>
-          </Link>
         </div>
 
         {/* ── RIGHT SIDEBAR ─────────────────────────────────── */}
@@ -495,39 +593,69 @@ export default function ClientDashboard() {
             </Card>
           )}
 
-          {/* Quick stats */}
+          {/* Quick stats — clickable */}
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
                 Статистика
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent className="space-y-1">
               {consultLoading ? (
                 <div className="space-y-2">
+                  <Skeleton className="h-4 w-full" />
                   <Skeleton className="h-4 w-full" />
                   <Skeleton className="h-4 w-full" />
                 </div>
               ) : (
                 <>
-                  <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">Активных</span>
-                    <span className="font-medium">{activeConsultations.length}</span>
-                  </div>
-                  <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">Всего запросов</span>
-                    <span className="font-medium">{allConsultations.length}</span>
-                  </div>
-                  <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">Завершено</span>
-                    <span className="font-medium">
-                      {allConsultations.filter((c) => c.status === "closed").length}
-                    </span>
-                  </div>
+                  <Link href="/client/consultations?status=active">
+                    <div className="flex justify-between items-center text-sm rounded-md px-2 py-2 cursor-pointer hover:bg-muted/60 transition-colors group">
+                      <span className="text-muted-foreground group-hover:text-foreground transition-colors">Активных</span>
+                      <div className="flex items-center gap-1">
+                        <span className="font-semibold">{activeConsultations.length}</span>
+                        <ChevronRight className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+                      </div>
+                    </div>
+                  </Link>
+                  <Link href="/client/consultations">
+                    <div className="flex justify-between items-center text-sm rounded-md px-2 py-2 cursor-pointer hover:bg-muted/60 transition-colors group">
+                      <span className="text-muted-foreground group-hover:text-foreground transition-colors">Всего запросов</span>
+                      <div className="flex items-center gap-1">
+                        <span className="font-semibold">{allConsultations.length}</span>
+                        <ChevronRight className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+                      </div>
+                    </div>
+                  </Link>
+                  <Link href="/client/consultations?status=closed">
+                    <div className="flex justify-between items-center text-sm rounded-md px-2 py-2 cursor-pointer hover:bg-muted/60 transition-colors group">
+                      <span className="text-muted-foreground group-hover:text-foreground transition-colors">Завершено</span>
+                      <div className="flex items-center gap-1">
+                        <span className="font-semibold">{closedCount}</span>
+                        <ChevronRight className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+                      </div>
+                    </div>
+                  </Link>
                 </>
               )}
             </CardContent>
           </Card>
+
+          {/* Calendar hint */}
+          <Link href="/client/calendar">
+            <Card className="cursor-pointer hover:border-primary/40 transition-colors group">
+              <CardContent className="p-4 flex items-center gap-3">
+                <div className="h-9 w-9 rounded-full bg-primary/10 flex items-center justify-center shrink-0 group-hover:bg-primary/20 transition-colors">
+                  <Calendar className="h-4 w-4 text-primary" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium">Календарь</p>
+                  <p className="text-xs text-muted-foreground">События и встречи</p>
+                </div>
+                <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0 group-hover:text-foreground transition-colors" />
+              </CardContent>
+            </Card>
+          </Link>
         </div>
       </div>
     </AppLayout>
