@@ -112,15 +112,17 @@ export async function sendLawyerMessageEmail(
   lawyerName: string,
   consultationTitle: string,
   messageContent: string,
+  attachment?: { filePath: string; fileName: string },
 ) {
   const subject = `Re: ${consultationTitle}`;
   const html = `
     <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
       <p>Здравствуйте!</p>
       <p>Юрист <strong>${lawyerName}</strong> ответил по вашему вопросу:</p>
-      <blockquote style="border-left: 3px solid #1a56db; padding: 12px 16px; background: #f8fafc; border-radius: 0 8px 8px 0; margin: 16px 0;">
+      ${messageContent ? `<blockquote style="border-left: 3px solid #1a56db; padding: 12px 16px; background: #f8fafc; border-radius: 0 8px 8px 0; margin: 16px 0;">
         <p style="margin: 0; white-space: pre-wrap;">${messageContent}</p>
-      </blockquote>
+      </blockquote>` : ""}
+      ${attachment ? `<p>К письму прикреплён файл: <strong>${attachment.fileName}</strong></p>` : ""}
       <p>Для ответа войдите в личный кабинет LegalDesk.</p>
       <p style="color: #666; font-size: 12px;">Это автоматическое сообщение системы LegalDesk.</p>
     </div>
@@ -132,8 +134,11 @@ export async function sendLawyerMessageEmail(
       to,
       subject,
       html,
+      attachments: attachment
+        ? [{ filename: attachment.fileName, path: attachment.filePath }]
+        : undefined,
     });
-    logger.info({ to, consultationTitle }, "Lawyer message email sent to client");
+    logger.info({ to, consultationTitle, hasAttachment: !!attachment }, "Lawyer message email sent to client");
   } catch (err) {
     logger.error({ err, to }, "Failed to send lawyer message email");
   }

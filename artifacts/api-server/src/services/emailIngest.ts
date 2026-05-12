@@ -6,10 +6,14 @@ import {
   clientsTable,
   consultationsTable,
   consultationMessagesTable,
+  documentsTable,
   usersTable,
 } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 import { logger } from "../lib/logger";
+import fs from "fs";
+import path from "path";
+import crypto from "crypto";
 
 const IMAP_HOST = process.env["IMAP_HOST"];
 const IMAP_USER = process.env["IMAP_USER"];
@@ -19,6 +23,26 @@ const IMAP_TLS = process.env["IMAP_TLS"] !== "false";
 
 export function isEmailIngestEnabled(): boolean {
   return !!(IMAP_HOST && IMAP_USER && IMAP_PASSWORD);
+}
+
+function uploadsDir(): string {
+  return path.join(process.cwd(), "uploads");
+}
+
+async function saveAttachment(content: Buffer, originalName: string): Promise<{ fileUrl: string; fileName: string; fileSize: number }> {
+  const ext = path.extname(originalName) || "";
+  const unique = crypto.randomUUID();
+  const filename = `${unique}${ext}`;
+  const filePath = path.join(uploadsDir(), filename);
+
+  await fs.promises.mkdir(uploadsDir(), { recursive: true });
+  await fs.promises.writeFile(filePath, content);
+
+  return {
+    fileUrl: `/api/uploads/${filename}`,
+    fileName: originalName,
+    fileSize: content.length,
+  };
 }
 
 async function processEmail(raw: string): Promise<void> {
@@ -93,17 +117,59 @@ async function processEmail(raw: string): Promise<void> {
     where: eq(usersTable.email, fromAddress.toLowerCase()),
   });
   const senderUserId: string | null = senderUser?.id ?? null;
+  const authorName = parsed.from?.value?.[0]?.name ?? fromAddress;
 
-  await db.insert(consultationMessagesTable).values({
-    consultationId,
-    authorId: senderUserId,
-    authorName: parsed.from?.value?.[0]?.name ?? fromAddress,
-    authorRole: senderUser?.role ?? "client",
-    content: cleanBody.slice(0, 10000),
-    source: "email",
-  });
+  // Сохраняем текстовое сообщение (если есть тело)
+  if (cleanBody) {
+    await db.insert(consultationMessagesTable).values({
+      consultationId,
+      authorId: senderUserId,
+      authorName,
+      authorRole: senderUser?.role ?? "client",
+      content: cleanBody.slice(0, 10000),
+      source: "email",
+    });
+    logger.info({ consultationId, from: fromAddress }, "Email-сообщение сохранено");
+  }
 
-  logger.info({ consultationId, from: fromAddress }, "Email-сообщение сохранено");
+  // Сохраняем вложения
+  const attachments = parsed.attachments ?? [];
+  for (const att of attachments) {
+    const content = att.content as Buffer;
+    if (!content || content.length === 0) continue;
+
+    const originalName = att.filename ?? "attachment";
+    try {
+      const { fileUrl, fileName, fileSize } = await saveAttachment(content, originalName);
+
+      await db.insert(consultationMessagesTable).values({
+        consultationId,
+        authorId: senderUserId,
+        authorName,
+        authorRole: senderUser?.role ?? "client",
+        content: fileName,
+        source: "email",
+        fileUrl,
+        fileName,
+        fileSize,
+      });
+
+      await db.insert(documentsTable).values({
+        clientId: client.id,
+        consultationId,
+        title: fileName,
+        type: "incoming",
+        fileUrl,
+        fileName,
+        fileSize,
+        uploadedById: senderUserId,
+      });
+
+      logger.info({ consultationId, fileName, fileSize }, "Email-вложение сохранено");
+    } catch (err) {
+      logger.error({ err, originalName }, "Ошибка сохранения email-вложения");
+    }
+  }
 }
 
 async function pollMailbox(): Promise<void> {

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import path from "path";
 import { db } from "@workspace/db";
 import {
   consultationsTable, consultationMessagesTable, topicsTable,
@@ -335,11 +336,20 @@ router.post("/:consultationId/messages", async (req, res) => {
 
   // Если юрист/руководитель пишет — отправляем письмо клиенту
   if ((user.role === "lawyer" || user.role === "manager") && consultation.clientEmail) {
+    let emailAttachment: { filePath: string; fileName: string } | undefined;
+    if (fileUrl && fileName) {
+      const filename = fileUrl.replace(/^\/api\/uploads\//, "");
+      emailAttachment = {
+        filePath: path.join(process.cwd(), "uploads", filename),
+        fileName,
+      };
+    }
     sendLawyerMessageEmail(
       consultation.clientEmail,
       user.fullName,
       consultation.title,
-      content || `[Файл: ${fileName}]`,
+      content || "",
+      emailAttachment,
     ).catch(() => {});
   }
 
