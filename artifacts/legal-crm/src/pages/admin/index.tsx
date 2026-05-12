@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { Redirect } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
 import { LogOut, Plus, Trash2, Users, Copy, Check } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -60,6 +61,8 @@ export default function AdminPage() {
   const [form, setForm] = useState<InviteForm>({ email: "", fullName: "", role: "lawyer", companyName: "", position: "" });
   const [lastInviteCode, setLastInviteCode] = useState<{ code: string; email: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<Set<string>>(new Set());
+  const deleteTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   if (!user || user.role !== "admin") return <Redirect to="/" />;
 
@@ -92,9 +95,48 @@ export default function AdminPage() {
       fetch(`/api/admin/users/${userId}`, { method: "DELETE", credentials: "include" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-users"] });
-      toast({ title: "Пользователь удалён" });
     },
   });
+
+  const handleDeleteClick = (u: User) => {
+    setPendingDelete((prev) => new Set(prev).add(u.id));
+
+    const { dismiss } = toast({
+      title: "Пользователь удалён",
+      description: u.fullName,
+      duration: 5000,
+      action: (
+        <ToastAction
+          altText="Отменить удаление"
+          onClick={() => {
+            const timer = deleteTimers.current.get(u.id);
+            if (timer) clearTimeout(timer);
+            deleteTimers.current.delete(u.id);
+            setPendingDelete((prev) => {
+              const next = new Set(prev);
+              next.delete(u.id);
+              return next;
+            });
+            dismiss();
+          }}
+        >
+          Отменить
+        </ToastAction>
+      ),
+    });
+
+    const timer = setTimeout(() => {
+      deleteTimers.current.delete(u.id);
+      setPendingDelete((prev) => {
+        const next = new Set(prev);
+        next.delete(u.id);
+        return next;
+      });
+      deleteMutation.mutate(u.id);
+    }, 5000);
+
+    deleteTimers.current.set(u.id, timer);
+  };
 
   const handleCopy = () => {
     if (lastInviteCode) {
@@ -251,7 +293,7 @@ export default function AdminPage() {
               <div className="text-muted-foreground py-4 text-center">Нет пользователей</div>
             ) : (
               <div className="divide-y">
-                {users.map((u) => (
+                {users.filter((u) => !pendingDelete.has(u.id)).map((u) => (
                   <div key={u.id} className="flex items-center justify-between py-3 gap-4">
                     <div className="flex flex-col">
                       <span className="font-medium">{u.fullName}</span>
@@ -268,7 +310,7 @@ export default function AdminPage() {
                         variant="ghost"
                         size="icon"
                         className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                        onClick={() => deleteMutation.mutate(u.id)}
+                        onClick={() => handleDeleteClick(u)}
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
