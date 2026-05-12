@@ -6,3 +6,9 @@ id = "n8jHQxEOZ0u36VZ9QOXf3"
 uri = "file://.local/outputs/LegalDesk----.pptx"
 type = "slides"
 title = "LegalDesk — ВКР (PPTX)"
+
+[[outputs]]
+id = "Br60YomrA8eNFrKf6QAZi"
+uri = "file://.local/outputs/Iuridichieskii-Potok--1--zip.pptx"
+type = "slides"
+title = "Iuridichieskii-Potok (1).zip.pptx"
