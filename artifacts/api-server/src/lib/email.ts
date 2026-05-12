@@ -115,18 +115,39 @@ export async function sendLawyerMessageEmail(
   attachment?: { filePath: string; fileName: string },
 ) {
   const subject = `Re: ${consultationTitle}`;
-  const html = `
-    <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
-      <p>Здравствуйте!</p>
-      <p>Юрист <strong>${lawyerName}</strong> ответил по вашему вопросу:</p>
-      ${messageContent ? `<blockquote style="border-left: 3px solid #1a56db; padding: 12px 16px; background: #f8fafc; border-radius: 0 8px 8px 0; margin: 16px 0;">
-        <p style="margin: 0; white-space: pre-wrap;">${messageContent}</p>
-      </blockquote>` : ""}
-      ${attachment ? `<p>К письму прикреплён файл: <strong>${attachment.fileName}</strong></p>` : ""}
-      <p>Для ответа войдите в личный кабинет LegalDesk.</p>
-      <p style="color: #666; font-size: 12px;">Это автоматическое сообщение системы LegalDesk.</p>
-    </div>
-  `;
+  const html = `<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin:0;padding:0;background-color:#f4f6f8;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f4f6f8;padding:32px 16px;">
+    <tr><td align="center">
+      <table width="100%" cellpadding="0" cellspacing="0" style="max-width:680px;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.08);">
+        <tr>
+          <td style="background:#1a3a5c;padding:24px 40px;">
+            <span style="color:#ffffff;font-family:sans-serif;font-size:22px;font-weight:700;letter-spacing:1px;">LegalDesk</span>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:36px 40px;font-family:sans-serif;color:#1a1a1a;">
+            <p style="margin:0 0 16px;font-size:16px;">Здравствуйте!</p>
+            <p style="margin:0 0 24px;font-size:16px;">Юрист <strong>${lawyerName}</strong> ответил по вашему вопросу:</p>
+            ${messageContent ? `<div style="border-left:4px solid #1a3a5c;padding:16px 20px;background:#f0f4f8;border-radius:0 8px 8px 0;margin:0 0 24px;">
+              <p style="margin:0;font-size:15px;line-height:1.6;white-space:pre-wrap;color:#1a1a1a;">${messageContent}</p>
+            </div>` : `<p style="margin:0 0 24px;font-size:15px;color:#555;">Ответ направлен.</p>`}
+            ${attachment ? `<p style="margin:0 0 24px;font-size:15px;">📎 К письму прикреплён файл: <strong>${attachment.fileName}</strong></p>` : ""}
+            <p style="margin:0;font-size:15px;line-height:1.6;color:#333;">Для ответа Вы можете войти в личный кабинет LegalDesk или направить ответное сообщение на это письмо.</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="background:#f4f6f8;padding:20px 40px;font-family:sans-serif;font-size:12px;color:#888;border-top:1px solid #e8ecf0;">
+            Это автоматическое уведомление системы LegalDesk. Пожалуйста, не отвечайте напрямую на это письмо, если хотите добавить сообщение — войдите в личный кабинет.
+          </td>
+        </tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
 
   try {
     await transporter.sendMail({
