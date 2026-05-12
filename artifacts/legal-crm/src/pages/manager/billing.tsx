@@ -23,6 +23,7 @@ interface BillingEntry {
   month: string;
   createdAt: string;
   lawyerName: string | null;
+  lawyerRole: string | null;
 }
 
 function formatMoney(n: number) {
@@ -348,7 +349,7 @@ export default function ManagerBillingPage() {
                             <p className="text-sm font-medium truncate">{e.description}</p>
                             <div className="flex gap-2 text-xs text-muted-foreground">
                               <span>{formatDate(e.date)}</span>
-                              {e.lawyerName && <span>· {e.lawyerName}</span>}
+                              {e.lawyerName && <span>· {e.lawyerRole === "manager" ? `Руководитель ${e.lawyerName}` : e.lawyerName}</span>}
                             </div>
                           </div>
                           <div className="flex items-center gap-3 shrink-0 text-sm">

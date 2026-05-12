@@ -123,6 +123,7 @@ router.get("/entries", async (req, res) => {
     month: billingEntriesTable.month,
     createdAt: billingEntriesTable.createdAt,
     lawyerName: usersTable.fullName,
+    lawyerRole: usersTable.role,
   })
     .from(billingEntriesTable)
     .leftJoin(usersTable, eq(billingEntriesTable.lawyerId, usersTable.id))

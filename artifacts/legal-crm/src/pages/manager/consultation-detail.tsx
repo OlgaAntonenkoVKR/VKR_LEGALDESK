@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ArrowLeft, Send, User, Paperclip, FileText, Download, X, UserCheck, Briefcase } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { useListEmployees } from "@workspace/api-client-react";
@@ -76,6 +77,11 @@ export default function ManagerConsultationDetail() {
   const [showAssignPanel, setShowAssignPanel] = useState(false);
   const [takeToWorkDueDate, setTakeToWorkDueDate] = useState("");
   const [showTakePanel, setShowTakePanel] = useState(false);
+  const [billingOpen, setBillingOpen] = useState(false);
+  const [billingDesc, setBillingDesc] = useState("");
+  const [billingHours, setBillingHours] = useState("0");
+  const [billingMinutes, setBillingMinutes] = useState("0");
+  const [notBillable, setNotBillable] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -137,8 +143,35 @@ export default function ManagerConsultationDetail() {
       queryClient.invalidateQueries({ queryKey: ["consultation", id] });
       setMsgText("");
       setPendingFile(null);
+      setBillingOpen(true);
     },
     onError: () => toast({ title: "Ошибка при отправке", variant: "destructive" }),
+  });
+
+  const billingMutation = useMutation({
+    mutationFn: () =>
+      fetch(`/api/consultations/${id}/billing`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          description: billingDesc,
+          hours: Number(billingHours),
+          minutes: Number(billingMinutes),
+          notBillable,
+        }),
+      }).then(r => r.json()),
+    onSuccess: () => {
+      setBillingOpen(false);
+      setBillingDesc("");
+      setBillingHours("0");
+      setBillingMinutes("0");
+      setNotBillable(false);
+      queryClient.invalidateQueries({ queryKey: ["consultation", id] });
+      queryClient.invalidateQueries({ queryKey: ["manager-consultations-kanban"] });
+      toast({ title: notBillable ? "Отмечено без биллинга — консультация закрыта" : "Биллинг записан — консультация закрыта" });
+    },
+    onError: () => toast({ title: "Ошибка биллинга", variant: "destructive" }),
   });
 
   const handleSend = async () => {
@@ -454,6 +487,71 @@ export default function ManagerConsultationDetail() {
           </Card>
         )}
       </div>
+
+      {/* Billing dialog */}
+      <Dialog open={billingOpen} onOpenChange={setBillingOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Учёт времени по консультации</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="flex items-center gap-3 p-3 bg-muted rounded-lg">
+              <input
+                type="checkbox"
+                id="not-billable"
+                className="h-4 w-4"
+                checked={notBillable}
+                onChange={e => setNotBillable(e.target.checked)}
+              />
+              <label htmlFor="not-billable" className="text-sm font-medium cursor-pointer">
+                Услуга не оказывалась (обычная переписка)
+              </label>
+            </div>
+
+            {!notBillable && (
+              <>
+                <div>
+                  <label className="text-sm font-medium mb-1 block">Наименование услуги</label>
+                  <Input
+                    placeholder="Юридическая консультация"
+                    value={billingDesc}
+                    onChange={e => setBillingDesc(e.target.value)}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-sm font-medium mb-1 block">Часы</label>
+                    <Input
+                      type="number"
+                      min="0"
+                      value={billingHours}
+                      onChange={e => setBillingHours(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium mb-1 block">Минуты</label>
+                    <Input
+                      type="number"
+                      min="0"
+                      max="59"
+                      value={billingMinutes}
+                      onChange={e => setBillingMinutes(e.target.value)}
+                    />
+                  </div>
+                </div>
+              </>
+            )}
+
+            <Button
+              className="w-full"
+              disabled={billingMutation.isPending}
+              onClick={() => billingMutation.mutate()}
+            >
+              {billingMutation.isPending ? "Сохранение..." : "Сохранить"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </AppLayout>
   );
 }
