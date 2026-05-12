@@ -1,14 +1,15 @@
 import { useState, useMemo } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Link } from "wouter";
 import {
   MessageSquare, Clock, CheckCircle, AlertTriangle,
-  TrendingUp, Users, CalendarDays, ChevronLeft, ChevronRight,
+  TrendingUp, Users, CalendarDays, ChevronLeft, ChevronRight, Plus, X,
 } from "lucide-react";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
@@ -92,16 +93,22 @@ function StatCard({ title, value, icon: Icon, colorClass, href }: {
   return content;
 }
 
-function MiniCalendar({ events }: { events: any[] }) {
+function MiniCalendar({ events, onEventAdded }: { events: any[]; onEventAdded?: () => void }) {
   const [calMonth, setCalMonth] = useState(new Date());
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newTime, setNewTime] = useState("09:00");
+  const [creating, setCreating] = useState(false);
+
   const days = getDaysInMonth(calMonth);
   const firstDay = (getDay(startOfMonth(calMonth)) + 6) % 7;
 
   const eventsByDay = useMemo(() => {
     const map = new Map<string, any[]>();
     for (const ev of events ?? []) {
-      const d = ev.startTime?.substring(0, 10);
-      if (d && isSameMonth(new Date(d), calMonth)) {
+      const d = (ev.startAt ?? ev.startTime)?.substring(0, 10);
+      if (d && isSameMonth(new Date(d + "T12:00:00"), calMonth)) {
         if (!map.has(d)) map.set(d, []);
         map.get(d)!.push(ev);
       }
@@ -110,7 +117,38 @@ function MiniCalendar({ events }: { events: any[] }) {
   }, [events, calMonth]);
 
   const todayStr = format(new Date(), "yyyy-MM-dd");
-  const todayEvs = eventsByDay.get(todayStr) ?? [];
+  const displayDay = selectedDay ?? todayStr;
+  const displayEvs = eventsByDay.get(displayDay) ?? [];
+
+  const handleDayClick = (dateStr: string) => {
+    setSelectedDay(dateStr);
+    setShowForm(false);
+    setNewTitle("");
+  };
+
+  const handleAddEvent = async () => {
+    if (!newTitle.trim() || !selectedDay) return;
+    setCreating(true);
+    try {
+      const startAt = new Date(`${selectedDay}T${newTime}:00`);
+      const endAt = new Date(startAt.getTime() + 60 * 60 * 1000);
+      await fetch("/api/events", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: newTitle.trim(),
+          startAt: startAt.toISOString(),
+          endAt: endAt.toISOString(),
+        }),
+      });
+      setNewTitle("");
+      setShowForm(false);
+      onEventAdded?.();
+    } finally {
+      setCreating(false);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-2">
@@ -139,26 +177,89 @@ function MiniCalendar({ events }: { events: any[] }) {
           const dateStr = `${format(calMonth, "yyyy-MM")}-${String(dayNum).padStart(2, "0")}`;
           const dayEvents = eventsByDay.get(dateStr) ?? [];
           const today = isToday(new Date(calMonth.getFullYear(), calMonth.getMonth(), dayNum));
+          const isSelected = selectedDay === dateStr;
           return (
-            <div key={dayNum} className={`relative flex flex-col items-center py-1 rounded text-xs leading-none ${today ? "bg-primary text-primary-foreground font-bold" : ""}`}>
+            <button
+              key={dayNum}
+              onClick={() => handleDayClick(dateStr)}
+              className={`relative flex flex-col items-center py-1 rounded text-xs leading-none transition-colors
+                ${today ? "bg-primary text-primary-foreground font-bold" : ""}
+                ${isSelected && !today ? "bg-primary/15 font-semibold" : ""}
+                ${!today ? "hover:bg-muted" : ""}
+              `}
+            >
               <span>{dayNum}</span>
               {dayEvents.length > 0 && (
                 <span className={`mt-0.5 h-1 w-1 rounded-full ${today ? "bg-primary-foreground" : "bg-primary"}`} />
               )}
-            </div>
+            </button>
           );
         })}
       </div>
-      {todayEvs.length > 0 && (
-        <div className="mt-1 space-y-1">
-          <p className="text-xs font-medium text-muted-foreground">Сегодня</p>
-          {todayEvs.slice(0, 3).map((ev: any) => (
-            <div key={ev.id} className="text-xs bg-primary/10 text-primary rounded px-2 py-1 truncate">
-              {ev.title}
-            </div>
-          ))}
+
+      {/* Selected day events + add form */}
+      <div className="mt-1 space-y-1.5">
+        <div className="flex items-center justify-between">
+          <p className="text-xs font-medium text-muted-foreground">
+            {selectedDay
+              ? format(new Date(selectedDay + "T12:00:00"), "d MMMM", { locale: ru })
+              : "Сегодня"}
+          </p>
+          {!showForm && selectedDay && (
+            <button
+              onClick={() => setShowForm(true)}
+              className="flex items-center gap-0.5 text-[11px] text-primary hover:underline"
+            >
+              <Plus className="h-3 w-3" /> Добавить
+            </button>
+          )}
         </div>
-      )}
+
+        {showForm && (
+          <div className="flex flex-col gap-1.5 border rounded-md p-2 bg-muted/30">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium">Новое событие</span>
+              <button onClick={() => { setShowForm(false); setNewTitle(""); }}>
+                <X className="h-3.5 w-3.5 text-muted-foreground" />
+              </button>
+            </div>
+            <Input
+              value={newTitle}
+              onChange={e => setNewTitle(e.target.value)}
+              onKeyDown={e => e.key === "Enter" && handleAddEvent()}
+              placeholder="Название события"
+              className="h-7 text-xs"
+              autoFocus
+            />
+            <Input
+              type="time"
+              value={newTime}
+              onChange={e => setNewTime(e.target.value)}
+              className="h-7 text-xs"
+            />
+            <Button size="sm" className="h-7 text-xs" onClick={handleAddEvent} disabled={!newTitle.trim() || creating}>
+              {creating ? "Сохранение..." : "Сохранить"}
+            </Button>
+          </div>
+        )}
+
+        {displayEvs.length > 0 ? (
+          displayEvs.slice(0, 4).map((ev: any) => (
+            <div key={ev.id} className="text-xs bg-primary/10 text-primary rounded px-2 py-1 flex items-start gap-1.5">
+              <span className="shrink-0 text-primary/60 font-mono">
+                {(ev.startAt ?? ev.startTime)
+                  ? new Date(ev.startAt ?? ev.startTime).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })
+                  : ""}
+              </span>
+              <span className="truncate">{ev.title}</span>
+            </div>
+          ))
+        ) : (
+          !showForm && (
+            <p className="text-[11px] text-muted-foreground text-center py-1">Нет событий</p>
+          )
+        )}
+      </div>
     </div>
   );
 }
@@ -168,6 +269,7 @@ export default function ManagerDashboard() {
   const [selectedClients, setSelectedClients] = useState<string[]>([]);
   const { startDate, endDate } = periodDates(period);
   const { data: clientsData } = useListClients();
+  const queryClient = useQueryClient();
 
   const clientsKey = selectedClients.join(",");
   const toggleClient = (id: string) =>
@@ -196,6 +298,10 @@ export default function ManagerDashboard() {
       name: l.lawyerName.split(" ")[0],
       hours: Math.round(l.avgHours * 10) / 10,
     })) ?? [];
+
+  const handleEventAdded = () => {
+    queryClient.invalidateQueries({ queryKey: ["listEvents"] });
+  };
 
   return (
     <AppLayout>
@@ -383,7 +489,7 @@ export default function ManagerDashboard() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="px-3 pb-4">
-                <MiniCalendar events={events ?? []} />
+                <MiniCalendar events={events ?? []} onEventAdded={handleEventAdded} />
               </CardContent>
             </Card>
             <Link href="/manager/calendar">

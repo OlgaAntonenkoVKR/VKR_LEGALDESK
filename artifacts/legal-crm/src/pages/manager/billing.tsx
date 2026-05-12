@@ -94,10 +94,7 @@ export default function ManagerBillingPage() {
 
   const totalHours = filteredEntries.reduce((s, e) => s + Number(e.hours), 0);
   const totalAmount = filteredEntries.reduce((s, e) => s + Number(e.amount), 0);
-  const currentMonth = new Date().toISOString().substring(0, 7);
-  const currentEntries = filteredEntries.filter(e => e.month === currentMonth);
-  const currentHours = currentEntries.reduce((s, e) => s + Number(e.hours), 0);
-  const currentAmount = currentEntries.reduce((s, e) => s + Number(e.amount), 0);
+  const totalWithVat = totalAmount * 1.22;
 
   const byMonth = new Map<string, BillingEntry[]>();
   for (const e of [...filteredEntries].sort((a, b) => b.date.localeCompare(a.date))) {
@@ -305,15 +302,12 @@ export default function ManagerBillingPage() {
           <Card>
             <CardHeader className="pb-2 pt-4 px-4">
               <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-                <TrendingUp className="h-4 w-4" /> Текущий месяц
+                <TrendingUp className="h-4 w-4" /> Всего с НДС
               </CardTitle>
             </CardHeader>
             <CardContent className="px-4 pb-4">
               {isLoading ? <Skeleton className="h-7 w-24" /> : (
-                <div>
-                  <p className="text-2xl font-bold">{formatMoney(currentAmount)}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">{formatHours(currentHours)}</p>
-                </div>
+                <p className="text-2xl font-bold">{formatMoney(totalWithVat)}</p>
               )}
             </CardContent>
           </Card>

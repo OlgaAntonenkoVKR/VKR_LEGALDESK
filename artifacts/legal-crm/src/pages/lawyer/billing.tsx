@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
@@ -23,6 +23,7 @@ interface BillingEntry {
   month: string;
   createdAt: string;
   lawyerName: string | null;
+  lawyerRole?: string | null;
 }
 
 function formatMoney(n: number) {
@@ -59,6 +60,21 @@ export default function LawyerBilling() {
   const { data: clientsData } = useListClients();
   const { data: employees } = useListEmployees();
   const [filterLawyerId, setFilterLawyerId] = useState("me");
+
+  const { data: allEntriesRaw } = useQuery<BillingEntry[]>({
+    queryKey: ["billing-all-contributors"],
+    queryFn: () => fetch("/api/billing/entries", { credentials: "include" }).then(r => r.json()),
+    staleTime: 120000,
+  });
+  const managersInBilling = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const e of Array.isArray(allEntriesRaw) ? allEntriesRaw : []) {
+      if (e.lawyerId && e.lawyerRole === "manager" && e.lawyerName) {
+        seen.set(e.lawyerId, e.lawyerName);
+      }
+    }
+    return [...seen.entries()].map(([id, name]) => ({ id, name }));
+  }, [allEntriesRaw]);
   const [filterClientId, setFilterClientId] = useState("all");
   const [periodMode, setPeriodMode] = useState<"all" | "current" | "month" | "custom">("all");
   const [filterMonth, setFilterMonth] = useState("all");
@@ -207,6 +223,9 @@ export default function LawyerBilling() {
                     <SelectItem value="all">Все юристы</SelectItem>
                     {employees?.filter((e: any) => e.userId && e.userId !== user?.id).map((e: any) => (
                       <SelectItem key={e.userId} value={e.userId}>{e.fullName}</SelectItem>
+                    ))}
+                    {managersInBilling.map(m => (
+                      <SelectItem key={m.id} value={m.id}>Руководитель {m.name}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
