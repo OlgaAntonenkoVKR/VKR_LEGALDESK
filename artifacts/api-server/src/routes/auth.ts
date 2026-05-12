@@ -3,6 +3,7 @@ import { db } from "@workspace/db";
 import { usersTable, employeesTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
+import { sendPasswordResetEmail } from "../lib/email";
 
 const router = Router();
 
@@ -27,6 +28,8 @@ router.post("/login", async (req, res) => {
   req.session.userEmail = user.email;
   req.session.userFullName = user.fullName;
 
+  const mustChangePassword = user.inviteStatus === "must_change";
+
   return res.json({
     id: user.id,
     email: user.email,
@@ -34,6 +37,7 @@ router.post("/login", async (req, res) => {
     role: user.role,
     phone: user.phone,
     avatarUrl: user.avatarUrl,
+    mustChangePassword,
   });
 });
 
@@ -62,7 +66,55 @@ router.get("/me", async (req, res) => {
     role: user.role,
     phone: user.phone,
     avatarUrl: user.avatarUrl,
+    mustChangePassword: user.inviteStatus === "must_change",
   });
+});
+
+router.post("/forgot-password", async (req, res) => {
+  const { email } = req.body as { email?: string };
+  if (!email) {
+    return res.status(400).json({ error: "Email обязателен" });
+  }
+
+  const user = await db.query.usersTable.findFirst({
+    where: eq(usersTable.email, email.toLowerCase().trim()),
+  });
+  if (!user) {
+    return res.status(404).json({ error: "Пользователь не найден" });
+  }
+
+  const tempPassword = Math.random().toString(36).slice(2, 6).toUpperCase() +
+    Math.random().toString(36).slice(2, 6).toUpperCase();
+
+  const passwordHash = await bcrypt.hash(tempPassword, 12);
+  await db.update(usersTable)
+    .set({ passwordHash, inviteStatus: "must_change" })
+    .where(eq(usersTable.id, user.id));
+
+  try {
+    await sendPasswordResetEmail(user.email, user.fullName, tempPassword);
+  } catch {
+    return res.json({ ok: true, tempPassword });
+  }
+
+  return res.json({ ok: true });
+});
+
+router.post("/change-password", async (req, res) => {
+  if (!req.session?.userId) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+  const { newPassword } = req.body as { newPassword?: string };
+  if (!newPassword || newPassword.length < 6) {
+    return res.status(400).json({ error: "Пароль должен содержать минимум 6 символов" });
+  }
+
+  const passwordHash = await bcrypt.hash(newPassword, 12);
+  await db.update(usersTable)
+    .set({ passwordHash, inviteStatus: "active" })
+    .where(eq(usersTable.id, req.session.userId));
+
+  return res.json({ ok: true });
 });
 
 router.post("/accept-invite", async (req, res) => {

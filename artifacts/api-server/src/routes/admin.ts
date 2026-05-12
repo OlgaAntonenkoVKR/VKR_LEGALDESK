@@ -1,6 +1,10 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { usersTable, clientsTable, employeesTable } from "@workspace/db";
+import {
+  usersTable, clientsTable, employeesTable,
+  billingEntriesTable, calendarEventsTable, consultationsTable,
+  tasksTable, taskCommentsTable, documentsTable, consultationMessagesTable,
+} from "@workspace/db";
 import { eq, ne } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { requireRole } from "../middlewares/authMiddleware";
@@ -100,7 +104,21 @@ router.put("/users/:userId/reset-password", async (req, res) => {
 
 router.delete("/users/:userId", async (req, res) => {
   const { userId } = req.params;
+
+  await db.update(billingEntriesTable).set({ lawyerId: null }).where(eq(billingEntriesTable.lawyerId, userId));
+  await db.update(calendarEventsTable).set({ assignedToId: null }).where(eq(calendarEventsTable.assignedToId, userId));
+  await db.update(calendarEventsTable).set({ createdById: null }).where(eq(calendarEventsTable.createdById, userId));
+  await db.update(consultationsTable).set({ assignedLawyerId: null }).where(eq(consultationsTable.assignedLawyerId, userId));
+  await db.update(clientsTable).set({ assignedLawyerId: null }).where(eq(clientsTable.assignedLawyerId, userId));
+  await db.update(clientsTable).set({ userId: null }).where(eq(clientsTable.userId, userId));
+  await db.update(tasksTable).set({ assignedToId: null }).where(eq(tasksTable.assignedToId, userId));
+  await db.update(tasksTable).set({ createdById: null }).where(eq(tasksTable.createdById, userId));
+  await db.update(taskCommentsTable).set({ authorId: null }).where(eq(taskCommentsTable.authorId, userId));
+  await db.update(documentsTable).set({ uploadedById: null }).where(eq(documentsTable.uploadedById, userId));
+  await db.update(consultationMessagesTable).set({ authorId: null }).where(eq(consultationMessagesTable.authorId, userId));
+  await db.delete(employeesTable).where(eq(employeesTable.userId, userId));
   await db.delete(usersTable).where(eq(usersTable.id, userId));
+
   return res.status(204).send();
 });
 

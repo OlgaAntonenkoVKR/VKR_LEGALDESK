@@ -48,6 +48,36 @@ export async function sendInviteEmail(to: string, fullName: string, role: string
   }
 }
 
+export async function sendPasswordResetEmail(to: string, fullName: string, tempPassword: string) {
+  const subject = "Восстановление пароля — LegalDesk";
+  const html = `
+    <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
+      <h2 style="color: #1a1a1a;">Восстановление пароля</h2>
+      <p>Здравствуйте, <strong>${fullName}</strong>!</p>
+      <p>Был запрошен сброс пароля для вашей учётной записи в системе LegalDesk.</p>
+      <p>Ваш временный пароль:</p>
+      <div style="background: #f4f4f4; padding: 16px 24px; border-radius: 8px; font-size: 24px; font-weight: bold; letter-spacing: 4px; text-align: center; color: #1a1a1a;">
+        ${tempPassword}
+      </div>
+      <p>Войдите с этим паролем и сразу установите новый постоянный пароль.</p>
+      <p style="color: #666; font-size: 12px;">Если вы не запрашивали сброс пароля, проигнорируйте это письмо.</p>
+    </div>
+  `;
+
+  try {
+    await transporter.sendMail({
+      from: `"LegalDesk" <${process.env.IMAP_USER}>`,
+      to,
+      subject,
+      html,
+    });
+    logger.info({ to }, "Password reset email sent");
+  } catch (err) {
+    logger.error({ err, to }, "Failed to send password reset email");
+    throw err;
+  }
+}
+
 export async function sendConsultationTakenEmail(
   to: string,
   lawyerName: string,
