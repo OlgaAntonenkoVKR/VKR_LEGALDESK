@@ -189,7 +189,12 @@ export default function LawyerBilling() {
         <div className="flex items-center justify-between flex-wrap gap-3">
           <h1 className="text-3xl font-bold tracking-tight">Мой биллинг</h1>
           <div className="flex gap-2 flex-wrap">
-            <Button variant="outline" onClick={handleDownload} disabled={downloading || filteredEntries.length === 0}>
+            <Button
+              variant="outline"
+              onClick={handleDownload}
+              disabled={downloading || filteredEntries.length === 0 || filterClientId === "all"}
+              title={filterClientId === "all" ? "Выберите конкретного клиента для формирования биллинга" : undefined}
+            >
               <Download className="mr-2 h-4 w-4" />
               {downloading ? "Генерация..." : "Скачать биллинг (.docx)"}
             </Button>
