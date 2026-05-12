@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "n8jHQxEOZ0u36VZ9QOXf3"
+uri = "file://.local/outputs/LegalDesk----.pptx"
+type = "slides"
+title = "LegalDesk — ВКР (PPTX)"
