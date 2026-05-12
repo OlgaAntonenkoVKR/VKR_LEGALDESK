@@ -26,18 +26,19 @@
 
 ## DB Schema (lib/db/src/schema/)
 
-- `users` — пользователи (role: admin/client/lawyer/manager, passwordHash, inviteCode, inviteCodeExpiresAt, inviteStatus)
+- `users` — пользователи (role: admin/client/lawyer/manager, passwordHash, inviteCode, inviteCodeExpiresAt, inviteStatus: pending/active/must_change)
 - `clients` — клиенты (company, email, assigned lawyer, position)
 - `employees` — юристы (user_id, specializations)
 - `contracts` — договоры (hourly_rate, subscription_hours, contractNumber, legalAreas[], subscriptionAmount)
 - `topics` — темы консультаций (legal_area)
 - `consultations` — консультации (legal_area, topic, status, hours_spent, **due_date**, **resumed** status)
-- `consultation_messages` — история переписки (authorRole, source: web/system)
-- `documents` — документы (incoming/outgoing/closing/contract)
-- `tasks` — задачи (status, priority, due_date, consultationId)
-- `billing_entries` — записи биллинга (hours, amount, month, description, consultationId)
+- `consultation_messages` — история переписки (authorRole, source: web/system, file_url, file_name, file_size)
+- `documents` — документы (incoming/outgoing/closing/contract, uploadedById)
+- `tasks` — задачи (status, priority, due_date, consultationId, assignedToId, createdById)
+- `task_comments` — комментарии к задачам (authorId)
+- `billing_entries` — записи биллинга (hours, amount, month, description, consultationId, lawyerId)
 - `billing_periods` — закрытые периоды
-- `calendar_events` — события календаря
+- `calendar_events` — события календаря (assignedToId, createdById)
 
 ## Shared UI Components
 
@@ -53,20 +54,49 @@
 
 ## Auth Flow
 
-- **Login**: POST /api/auth/login → session cookie
+- **Login**: POST /api/auth/login → session cookie; returns `mustChangePassword: true` if inviteStatus=`must_change`
 - **Logout**: POST /api/auth/logout
-- **Current user**: GET /api/auth/me
+- **Current user**: GET /api/auth/me (returns `mustChangePassword` flag)
 - **Accept invite**: POST /api/auth/accept-invite (email + code + password)
+- **Forgot password**: POST /api/auth/forgot-password (email) → generates temp password, sets inviteStatus=`must_change`, sends email; if email fails returns `tempPassword` in response
+- **Change password**: POST /api/auth/change-password (requires auth session, body: `{newPassword}`) → sets new password, clears inviteStatus to `active`
 - **Admin invite user**: POST /api/admin/users/invite (email + fullName + role)
+- **Admin reset password**: PUT /api/admin/users/:id/reset-password (body: `{password}`, min 6 chars)
 - **Initial admin**: `admin@legaldesk.ru` / `admin`
 - Session stored in memory (MemoryStore) — resets on server restart
 
 ## User Roles
 
-- **admin** — `/admin` — управление пользователями, отправка приглашений, удаление пользователей
+- **admin** — `/admin` — управление пользователями, отправка приглашений, удаление пользователей (с кнопкой "Отменить" в тосте в течение 5 сек)
 - **client** — personal cabinet: billing, consultations archive, documents, create requests
 - **lawyer** — clients (read-only, shared component), tasks, consultations kanban, calendar
 - **manager** — all clients/employees (no add-lawyer button), tasks, analytics, broadcast, full calendar
+
+## Password Recovery Flow
+
+1. Пользователь нажимает "Забыли пароль?" на странице входа
+2. Вводит email → POST /api/auth/forgot-password
+3. Сервер генерирует временный пароль, хеширует, устанавливает `inviteStatus=must_change`, отправляет письмо
+4. Если email не настроен — `tempPassword` возвращается прямо в ответе API
+5. Пользователь входит с временным паролем → логин возвращает `mustChangePassword: true`
+6. Фронтенд автоматически показывает форму смены пароля (новый + подтверждение)
+7. POST /api/auth/change-password → `inviteStatus` сбрасывается в `active`, редирект в кабинет
+
+## Admin Delete User Flow
+
+При удалении пользователя перед DELETE снимаются все FK-зависимости:
+- `billing_entries.lawyerId` → null
+- `calendar_events.assignedToId / createdById` → null
+- `consultations.assignedLawyerId` → null
+- `clients.assignedLawyerId / userId` → null
+- `tasks.assignedToId / createdById` → null
+- `task_comments.authorId` → null
+- `documents.uploadedById` → null
+- `consultation_messages.authorId` → null
+- `employees` (запись юриста) → DELETE
+- `users` → DELETE
+
+Удаление отложено на 5 секунд с кнопкой "Отменить" в тосте (optimistic UI).
 
 ## Consultation Flow (Lawyer)
 
@@ -91,13 +121,30 @@
 - File messages auto-saved to `documents` table: client uploads → type=`incoming`, lawyer/manager → type=`outgoing`
 - ClientDetailPage documents tab: two sub-tabs "От клиента" / "От юристов"
 
+## Billing
+
+- Фильтр юристов в биллинге включает руководителей (роль manager)
+- Карточка "Всего с НДС" в биллинге руководителя = сумма × 1.22
+- Скачивание DOCX (акт/счёт) отключено, пока не выбран клиент
+- clientName в DOCX — динамическое (берётся из выбранного клиента)
+
+## Manager Dashboard Calendar
+
+- MiniCalendar на дашборде руководителя интерактивен: клик по дню открывает диалог создания события
+- Показывает количество событий на каждый день
+- Использует поле `startAt` для хранения даты события
+
+## Email Ingest (emailIngest.ts)
+
+- Свежие письма без In-Reply-To всегда создают новую консультацию
+- Письма с In-Reply-To добавляют сообщение в существующую консультацию
+
 ## Important Notes
 
 - After codegen, fix `lib/api-zod/src/index.ts` to only export from `./generated/api` (not `./generated/types`) to avoid TS2308 duplicate export errors
 - Session middleware declared in `artifacts/api-server/src/app.ts` — SESSION_SECRET env var required
 - Email invite codes sent via Gmail SMTP (IMAP_USER/IMAP_PASSWORD). If email fails, inviteCode is returned in API response
-- Admin can reset any user's password: PUT /api/admin/users/:id/reset-password
-- Admin can delete users: DELETE /api/admin/users/:id
+- Admin reset-password endpoint expects field `password` (not `newPassword`) in request body
 
 ## Gotchas
 
@@ -106,3 +153,4 @@
 - Pre-existing TypeScript type mismatches in client/billing, client/consultation-detail, client/documents pages — unrelated, leave as-is
 - Manager cannot add lawyers (button removed) — only admin can invite lawyers
 - Lawyer Bertskill (e.wagner.v@gmail.com) deleted from DB and all panels
+- After calling forgot-password, user's inviteStatus becomes `must_change` — to skip the forced change flow, call /api/auth/change-password while logged in with the temp password
