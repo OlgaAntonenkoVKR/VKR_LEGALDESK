@@ -52,18 +52,31 @@ async function processEmail(raw: string): Promise<void> {
     return;
   }
 
-  const openConsultation = await db.query.consultationsTable.findFirst({
-    where: and(
-      eq(consultationsTable.clientId, client.id),
-      eq(consultationsTable.status, "open"),
-    ),
-  });
-
+  const isReply = !!parsed.inReplyTo;
   let consultationId: string;
 
-  if (openConsultation) {
-    consultationId = openConsultation.id;
-    logger.info({ consultationId, clientId: client.id }, "Добавляем сообщение к открытой консультации");
+  if (isReply) {
+    const openConsultation = await db.query.consultationsTable.findFirst({
+      where: and(
+        eq(consultationsTable.clientId, client.id),
+        eq(consultationsTable.status, "open"),
+      ),
+    });
+
+    if (openConsultation) {
+      consultationId = openConsultation.id;
+      logger.info({ consultationId, clientId: client.id }, "Добавляем ответ к открытой консультации");
+    } else {
+      const [newConsultation] = await db.insert(consultationsTable).values({
+        clientId: client.id,
+        legalArea: "other",
+        title: subject.slice(0, 200),
+        status: "open",
+        assignedLawyerId: client.assignedLawyerId ?? null,
+      }).returning();
+      consultationId = newConsultation.id;
+      logger.info({ consultationId, clientId: client.id }, "Создана новая консультация из email (ответ, нет открытой)");
+    }
   } else {
     const [newConsultation] = await db.insert(consultationsTable).values({
       clientId: client.id,
@@ -73,7 +86,7 @@ async function processEmail(raw: string): Promise<void> {
       assignedLawyerId: client.assignedLawyerId ?? null,
     }).returning();
     consultationId = newConsultation.id;
-    logger.info({ consultationId, clientId: client.id }, "Создана новая консультация из email");
+    logger.info({ consultationId, clientId: client.id, subject }, "Создана новая консультация из email");
   }
 
   const senderUser = await db.query.usersTable.findFirst({
